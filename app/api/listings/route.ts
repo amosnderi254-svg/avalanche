@@ -16,10 +16,23 @@ export async function GET(req: NextRequest) {
     const to = from + limit - 1;
     const now = new Date().toISOString();
 
-    const min  = searchParams.get('min');
-    const max  = searchParams.get('max');
-    const area = searchParams.get('area');
-    const sort = searchParams.get('sort') || 'newest';
+    const min         = searchParams.get('min');
+    const max         = searchParams.get('max');
+    const area        = searchParams.get('area');
+    const sort        = searchParams.get('sort') || 'newest';
+    const sellerType  = searchParams.get('seller_type'); // 'all' | 'shop' | 'parent'
+
+    // ── seller_type filter: resolve shop phones first ────────────────────────
+    // We need shop phones to filter listings by seller origin.
+    // Only hit seller_profiles when the caller wants filtered view.
+    let shopPhoneSet: Set<string> | null = null;
+    if (sellerType === 'shop' || sellerType === 'parent') {
+      const { data: shopRows } = await supabase
+        .from('seller_profiles')
+        .select('phone')
+        .eq('is_shop', true);
+      shopPhoneSet = new Set((shopRows ?? []).map((r: { phone: string }) => r.phone));
+    }
 
     let query = supabase
       .from('listings')
@@ -44,6 +57,20 @@ export async function GET(req: NextRequest) {
       query = query.ilike('location', `%${area}%`);
     }
 
+    // Apply seller_type filter
+    if (shopPhoneSet !== null && shopPhoneSet.size > 0) {
+      const phones = Array.from(shopPhoneSet);
+      if (sellerType === 'shop') {
+        query = query.in('seller_phone', phones);
+      } else if (sellerType === 'parent') {
+        // PostgREST not.in() — exclude shop phones
+        query = (query as ReturnType<typeof supabase.from>).not('seller_phone', 'in', `(${phones.map(p => `"${p}"`).join(',')})`);
+      }
+    } else if (sellerType === 'shop' && shopPhoneSet !== null && shopPhoneSet.size === 0) {
+      // No shops at all — return empty
+      return NextResponse.json({ listings: [], page, total: 0, hasMore: false });
+    }
+
     // Apply sort before pagination
     if (sort === 'price_asc')  query = query.order('price', { ascending: true });
     else if (sort === 'price_desc') query = query.order('price', { ascending: false });
@@ -56,6 +83,27 @@ export async function GET(req: NextRequest) {
 
     const total = count ?? 0;
     const hasMore = (from + (data?.length ?? 0)) < total;
+
+    // ── Enrich listings with seller shop status ──────────────────────────────
+    // Batch-fetch seller_profiles for the phones in this result page so
+    // ListingCard can render a "Shop" badge without an extra round-trip.
+    let enriched = data ?? [];
+    if (enriched.length > 0) {
+      const phones = [...new Set(enriched.map((l: { seller_phone: string }) => l.seller_phone))];
+      const { data: profiles } = await supabase
+        .from('seller_profiles')
+        .select('phone, is_shop, shop_name')
+        .in('phone', phones);
+      const profileMap: Record<string, { is_shop: boolean; shop_name: string | null }> = {};
+      for (const p of profiles ?? []) {
+        profileMap[p.phone] = { is_shop: p.is_shop, shop_name: p.shop_name };
+      }
+      enriched = enriched.map((l: { seller_phone: string }) => ({
+        ...l,
+        seller_is_shop: profileMap[l.seller_phone]?.is_shop ?? false,
+        seller_shop_name: profileMap[l.seller_phone]?.shop_name ?? null,
+      }));
+    }
 
     // Log search event fire-and-forget -- only when a text query is present
     // (category-only browsing is navigation, not a search intent signal)
@@ -75,7 +123,7 @@ export async function GET(req: NextRequest) {
       }).then(() => {});
     }
 
-    return NextResponse.json({ listings: data, page, total, hasMore });
+    return NextResponse.json({ listings: enriched, page, total, hasMore });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Failed to fetch listings';
     return NextResponse.json({ error: message }, { status: 500 });

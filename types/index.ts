@@ -25,6 +25,9 @@ export interface Listing {
   whatsapp_clicks: number;
   created_at: string;
   updated_at: string;
+  // ── Enriched from seller_profiles (optional — added by API) ──
+  seller_is_shop?: boolean;
+  seller_shop_name?: string | null;
 }
 
 export interface Category {
@@ -70,7 +73,7 @@ export interface SellerProfile {
   shop_bio: string | null;
   shop_banner_url: string | null;
   shop_areas: string[];
-  subscription_tier: 'free' | 'starter' | 'pro';
+  subscription_tier: 'free' | 'growth' | 'pro';
   subscription_expires_at: string | null;
   verified_shop: boolean;
 }

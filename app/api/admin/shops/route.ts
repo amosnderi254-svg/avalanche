@@ -268,8 +268,8 @@ async function sendShopWelcomeWA(
     const shopUrl = `${appUrl}/sellers/${shop.profile_slug}`;
     const tierLabel = shop.subscription_tier === 'pro'
       ? 'Pro'
-      : shop.subscription_tier === 'starter'
-      ? 'Starter'
+      : shop.subscription_tier === 'growth'
+      ? 'Growth'
       : 'Free';
 
     const intro = action === 'promoted'

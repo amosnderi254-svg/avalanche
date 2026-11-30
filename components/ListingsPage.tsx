@@ -100,19 +100,20 @@ export default function ListingsPage() {
   const [total, setTotal]             = useState(0);
 
   // Read filter values directly from URL — no duplicate state
-  const category = searchParams.get('cat')  || 'all';
-  const query    = searchParams.get('q')    || '';
-  const minPrice = searchParams.get('min')  || '';
-  const maxPrice = searchParams.get('max')  || '';
-  const area     = searchParams.get('area') || '';
-  const sort     = searchParams.get('sort') || 'newest';
+  const category   = searchParams.get('cat')    || 'all';
+  const query      = searchParams.get('q')      || '';
+  const minPrice   = searchParams.get('min')    || '';
+  const maxPrice   = searchParams.get('max')    || '';
+  const area       = searchParams.get('area')   || '';
+  const sort       = searchParams.get('sort')   || 'newest';
+  const sellerType = searchParams.get('seller') || 'all'; // 'all' | 'parent' | 'shop'
 
   const filterKeyRef = useRef('');
 
   // -------------------------------------------------------
   function buildApiParams(
     cat: string, q: string, min: string, max: string,
-    ar: string, srt: string, pg: number,
+    ar: string, srt: string, pg: number, st: string,
   ) {
     const p = new URLSearchParams();
     if (cat && cat !== 'all') p.set('category', cat);
@@ -121,6 +122,7 @@ export default function ListingsPage() {
     if (max)                  p.set('max', max);
     if (ar)                   p.set('area', ar);
     if (srt && srt !== 'newest') p.set('sort', srt);
+    if (st && st !== 'all')   p.set('seller_type', st);
     p.set('page',  String(pg));
     p.set('limit', String(PAGE_SIZE));
     return p;
@@ -128,12 +130,12 @@ export default function ListingsPage() {
 
   const fetchListings = useCallback(async (
     cat: string, q: string, min: string, max: string,
-    ar: string, srt: string, pg: number, append: boolean,
+    ar: string, srt: string, pg: number, append: boolean, st: string,
   ) => {
     if (pg === 1) setLoading(true);
     else          setLoadingMore(true);
     try {
-      const res  = await fetch(`/api/listings?${buildApiParams(cat, q, min, max, ar, srt, pg)}`);
+      const res  = await fetch(`/api/listings?${buildApiParams(cat, q, min, max, ar, srt, pg, st)}`);
       const data = await res.json();
       const items: Listing[] = data.listings || [];
       setListings(prev => append ? [...prev, ...items] : items);
@@ -149,18 +151,19 @@ export default function ListingsPage() {
 
   // Sync URL -> fetch when filters change
   useEffect(() => {
-    const cat = searchParams.get('cat')  || 'all';
-    const q   = searchParams.get('q')    || '';
-    const min = searchParams.get('min')  || '';
-    const max = searchParams.get('max')  || '';
-    const ar  = searchParams.get('area') || '';
-    const srt = searchParams.get('sort') || 'newest';
-    const key = `${cat}|${q}|${min}|${max}|${ar}|${srt}`;
+    const cat = searchParams.get('cat')    || 'all';
+    const q   = searchParams.get('q')      || '';
+    const min = searchParams.get('min')    || '';
+    const max = searchParams.get('max')    || '';
+    const ar  = searchParams.get('area')   || '';
+    const srt = searchParams.get('sort')   || 'newest';
+    const st  = searchParams.get('seller') || 'all';
+    const key = `${cat}|${q}|${min}|${max}|${ar}|${srt}|${st}`;
 
     if (key !== filterKeyRef.current) {
       filterKeyRef.current = key;
       setPage(1);
-      fetchListings(cat, q, min, max, ar, srt, 1, false);
+      fetchListings(cat, q, min, max, ar, srt, 1, false, st);
     }
   }, [searchParams, fetchListings]);
 
@@ -168,15 +171,16 @@ export default function ListingsPage() {
   function pushFilters(overrides: Record<string, string>) {
     const merged: Record<string, string> = {
       cat: category, q: query, min: minPrice,
-      max: maxPrice, area, sort, ...overrides,
+      max: maxPrice, area, sort, seller: sellerType, ...overrides,
     };
     const p = new URLSearchParams();
-    if (merged.cat  && merged.cat  !== 'all')   p.set('cat',  merged.cat);
-    if (merged.q)                                p.set('q',    merged.q);
-    if (merged.min)                              p.set('min',  merged.min);
-    if (merged.max)                              p.set('max',  merged.max);
-    if (merged.area)                             p.set('area', merged.area);
-    if (merged.sort && merged.sort !== 'newest') p.set('sort', merged.sort);
+    if (merged.cat    && merged.cat    !== 'all')    p.set('cat',    merged.cat);
+    if (merged.q)                                     p.set('q',      merged.q);
+    if (merged.min)                                   p.set('min',    merged.min);
+    if (merged.max)                                   p.set('max',    merged.max);
+    if (merged.area)                                  p.set('area',   merged.area);
+    if (merged.sort   && merged.sort   !== 'newest')  p.set('sort',   merged.sort);
+    if (merged.seller && merged.seller !== 'all')     p.set('seller', merged.seller);
     router.push(`/?${p.toString()}`, { scroll: false });
   }
 
@@ -191,7 +195,7 @@ export default function ListingsPage() {
   function loadMore() {
     const nextPage = page + 1;
     setPage(nextPage);
-    fetchListings(category, query, minPrice, maxPrice, area, sort, nextPage, true);
+    fetchListings(category, query, minPrice, maxPrice, area, sort, nextPage, true, sellerType);
   }
 
   // Derived
@@ -216,6 +220,50 @@ export default function ListingsPage() {
 
       {/* ============ RESULTS AREA ============ */}
       <div className="container" style={{ paddingTop: 20 }}>
+
+        {/* ── From Parents / From Shops toggle ────────────────── */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 16 }}>
+          {(['all', 'parent', 'shop'] as const).map(tab => {
+            const labels: Record<string, string> = {
+              all:    'All Items',
+              parent: 'From Parents',
+              shop:   'From Shops',
+            };
+            const icons: Record<string, string> = {
+              all:    'M4 6h16M4 10h16M4 14h16M4 18h16',
+              parent: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M12 7a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
+              shop:   'M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z M9 22V12h6v10',
+            };
+            const active = sellerType === tab;
+            return (
+              <button
+                key={tab}
+                onClick={() => pushFilters({ seller: tab })}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 5,
+                  height: 32, padding: '0 13px',
+                  borderRadius: 999,
+                  border: active ? '1.5px solid var(--orange, #F07828)' : '1.5px solid var(--border, #E8DFD5)',
+                  background: active ? '#FFF0E6' : 'transparent',
+                  font: `${active ? 600 : 400} 12px Outfit,sans-serif`,
+                  color: active ? 'var(--orange, #F07828)' : 'var(--text-3)',
+                  cursor: 'pointer',
+                  transition: 'all .15s',
+                  flexShrink: 0,
+                }}
+              >
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" strokeWidth="2"
+                  strokeLinecap="round" strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d={icons[tab]}/>
+                </svg>
+                {labels[tab]}
+              </button>
+            );
+          })}
+        </div>
 
         {/* Result count row */}
         {!loading && (

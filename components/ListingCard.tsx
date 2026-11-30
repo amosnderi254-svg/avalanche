@@ -122,17 +122,46 @@ export default function ListingCard({ listing }: { listing: Listing }) {
           {listing.location}
         </p>
 
-        {/* Seller name links to profile */}
-        <Link
-          href={`/sellers/${listing.seller_phone.replace(/^0/, '254').replace(/\D/g, '')}`}
-          style={{ font: '400 12px Outfit,sans-serif', color: 'var(--text-3)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: -2 }}
-          onClick={e => e.stopPropagation()}
-        >
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
-          </svg>
-          {listing.seller_name}
-        </Link>
+        {/* Seller name links to profile — with Shop badge if applicable */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: -2 }}>
+          <Link
+            href={`/sellers/${listing.seller_phone.replace(/^0/, '254').replace(/\D/g, '')}`}
+            style={{ font: '400 12px Outfit,sans-serif', color: 'var(--text-3)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+            onClick={e => e.stopPropagation()}
+          >
+            {listing.seller_is_shop ? (
+              /* Shop icon */
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>
+                <polyline points="9 22 9 12 15 12 15 22"/>
+              </svg>
+            ) : (
+              /* Person icon */
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+              </svg>
+            )}
+            {listing.seller_is_shop && listing.seller_shop_name
+              ? listing.seller_shop_name
+              : listing.seller_name}
+          </Link>
+          {listing.seller_is_shop && (
+            <span style={{
+              display: 'inline-flex', alignItems: 'center', gap: 3,
+              height: 18, padding: '0 7px',
+              borderRadius: 999,
+              background: '#FFF0E6',
+              border: '1px solid rgba(240,120,40,.30)',
+              font: '600 10px Outfit,sans-serif',
+              color: 'var(--orange, #F07828)',
+              letterSpacing: '.03em',
+              textTransform: 'uppercase',
+              flexShrink: 0,
+            }}>
+              Shop
+            </span>
+          )}
+        </div>
 
         {/* CTA */}
         <a
