@@ -116,26 +116,25 @@ export default function ListingsFilterBar() {
         backdropFilter: 'blur(20px)',
         WebkitBackdropFilter: 'blur(20px)',
         borderBottom: '1px solid rgba(0,0,0,.07)',
-        boxShadow: '0 4px 24px rgba(0,0,0,.07)',
-        paddingBottom: 0,
+        boxShadow: '0 2px 12px rgba(0,0,0,.05)',
       }}>
 
-        {/* Search row */}
-        <div className="container" style={{ paddingTop: 14, paddingBottom: 12 }}>
+        {/* ── Row 1: Search ───────────────────────────────── */}
+        <div className="container" style={{ paddingTop: 10, paddingBottom: 8 }}>
           <div style={{
             display: 'flex',
             alignItems: 'center',
-            gap: 12,
+            gap: 10,
             background: '#fff',
-            border: `2px solid ${localQuery ? '#F07828' : 'rgba(0,0,0,.1)'}`,
-            borderRadius: 14,
-            padding: '0 16px',
+            border: `1.5px solid ${localQuery ? '#F07828' : 'rgba(0,0,0,.1)'}`,
+            borderRadius: 10,
+            padding: '0 14px',
+            transition: 'border-color .2s, box-shadow .2s',
             boxShadow: localQuery
-              ? '0 4px 24px rgba(240,120,40,.14), 0 1px 6px rgba(0,0,0,.04)'
-              : '0 2px 12px rgba(0,0,0,.06), 0 1px 3px rgba(0,0,0,.03)',
-            transition: 'box-shadow .2s, border-color .2s',
+              ? '0 2px 14px rgba(240,120,40,.12)'
+              : '0 1px 6px rgba(0,0,0,.05)',
           }}>
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none"
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none"
               stroke={localQuery ? '#F07828' : '#C0BAB0'}
               strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"
               aria-hidden="true" style={{ flexShrink: 0, transition: 'stroke .2s' }}
@@ -148,14 +147,10 @@ export default function ListingsFilterBar() {
               onChange={e => handleSearchInput(e.target.value)}
               placeholder={category !== 'all' ? `Search ${catLabel.toLowerCase()}...` : 'Search bikes, strollers, toys...'}
               style={{
-                flex: 1,
-                minWidth: 0,
-                width: '100%',
-                height: 52,
-                border: 'none',
-                outline: 'none',
-                background: 'transparent',
-                font: '400 16px Outfit,sans-serif',
+                flex: 1, minWidth: 0, width: '100%',
+                height: 44,
+                border: 'none', outline: 'none', background: 'transparent',
+                font: '400 15px Outfit,sans-serif',
                 color: 'var(--text-1)',
               }}
             />
@@ -164,17 +159,13 @@ export default function ListingsFilterBar() {
                 onClick={clearSearch}
                 aria-label="Clear search"
                 style={{
-                  width: 28, height: 28,
-                  borderRadius: '50%',
-                  border: 'none',
-                  background: 'rgba(0,0,0,.07)',
-                  cursor: 'pointer',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  width: 24, height: 24, borderRadius: '50%',
+                  border: 'none', background: 'rgba(0,0,0,.07)',
+                  cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
                   flexShrink: 0,
-                  transition: 'background .15s',
                 }}
               >
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none"
                   stroke="#555" strokeWidth="2.5" strokeLinecap="round"
                 >
                   <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
@@ -184,271 +175,148 @@ export default function ListingsFilterBar() {
           </div>
         </div>
 
-        {/* Category pills - horizontal scroll */}
-        <div className="container" style={{
-          overflowX: 'auto',
-          scrollbarWidth: 'none',
-          WebkitOverflowScrolling: 'touch',
-          paddingTop: 0,
-          paddingBottom: 12,
-        }}>
-          <div style={{ display: 'flex', gap: 8, minWidth: 'max-content' }}>
-            {CATEGORIES.map(cat => {
-              const active = category === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  onClick={() => pushFilters({ cat: cat.id, q: localQuery })}
-                  style={{
-                    flexShrink: 0,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 7,
-                    height: 40,
-                    padding: '0 16px',
-                    borderRadius: 999,
-                    border: `2px solid ${active ? '#F07828' : 'rgba(0,0,0,.09)'}`,
-                    background: active ? '#F07828' : '#fff',
-                    color: active ? '#fff' : '#555',
-                    font: `${active ? '700' : '500'} 13.5px Outfit,sans-serif`,
-                    cursor: 'pointer',
-                    transition: 'all .18s cubic-bezier(.4,0,.2,1)',
-                    whiteSpace: 'nowrap',
-                    boxShadow: active
-                      ? '0 4px 14px rgba(240,120,40,.32)'
-                      : '0 1px 4px rgba(0,0,0,.05)',
-                    letterSpacing: active ? '-.01em' : 'normal',
-                  }}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
-                    stroke={active ? '#fff' : '#F07828'}
-                    strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"
-                    aria-hidden="true"
+        {/* ── Row 2: Category tabs ─────────────────────────── */}
+        <div style={{ borderBottom: '1px solid rgba(0,0,0,.07)' }}>
+          <div className="container lfb-tabs-scroll">
+            <div className="lfb-tabs">
+              {CATEGORIES.map(cat => {
+                const active = category === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    onClick={() => pushFilters({ cat: cat.id, q: localQuery })}
+                    className={`lfb-tab${active ? ' lfb-tab-active' : ''}`}
                   >
-                    <path d={cat.icon}/>
-                  </svg>
-                  {cat.label}
-                </button>
-              );
-            })}
+                    {cat.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
-        {/* Filter bar */}
-        <div style={{ borderTop: '1px solid rgba(0,0,0,.06)', background: 'rgba(248,245,240,.7)' }}>
-
-          {/* Desktop filter bar */}
-          <div className="container filter-desktop" style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 7,
-            paddingTop: 10,
-            paddingBottom: 10,
-            flexWrap: 'wrap',
-          }}>
-            {PRICE_PRESETS.map(preset => {
-              const active = matchesPreset(preset);
-              return (
-                <button
-                  key={preset.label}
-                  onClick={() => matchesPreset(preset)
-                    ? pushFilters({ min: '', max: '' })
-                    : pushFilters({ min: preset.min, max: preset.max })
-                  }
-                  style={{
-                    height: 34, padding: '0 13px',
-                    borderRadius: 999,
-                    border: `1.5px solid ${active ? '#F07828' : 'rgba(0,0,0,.1)'}`,
-                    background: active ? '#FFF0E6' : '#fff',
-                    color: active ? '#F07828' : '#555',
-                    font: `${active ? '700' : '500'} 12.5px Outfit,sans-serif`,
-                    cursor: 'pointer',
-                    transition: 'all .15s',
-                    flexShrink: 0,
-                    boxShadow: active ? '0 2px 8px rgba(240,120,40,.18)' : '0 1px 3px rgba(0,0,0,.05)',
-                  }}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-
-            {/* Custom range */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-              <input
-                type="number" placeholder="Min KES"
-                value={localMin}
-                onChange={e => setLocalMin(e.target.value)}
-                onBlur={applyCustomPrice}
-                onKeyDown={e => e.key === 'Enter' && applyCustomPrice()}
-                style={{
-                  width: 78, height: 34, padding: '0 10px',
-                  borderRadius: 999,
-                  border: `1.5px solid ${minPrice && !PRICE_PRESETS.some(p => p.min === minPrice) ? '#F07828' : 'rgba(0,0,0,.1)'}`,
-                  font: '400 12px Outfit,sans-serif',
-                  outline: 'none', background: '#fff',
-                  boxShadow: '0 1px 3px rgba(0,0,0,.04)',
-                  color: '#333',
-                }}
-              />
-              <span style={{ font: '500 13px Outfit,sans-serif', color: '#AAA' }}>–</span>
-              <input
-                type="number" placeholder="Max KES"
-                value={localMax}
-                onChange={e => setLocalMax(e.target.value)}
-                onBlur={applyCustomPrice}
-                onKeyDown={e => e.key === 'Enter' && applyCustomPrice()}
-                style={{
-                  width: 78, height: 34, padding: '0 10px',
-                  borderRadius: 999,
-                  border: `1.5px solid ${maxPrice && !PRICE_PRESETS.some(p => p.max === maxPrice) ? '#F07828' : 'rgba(0,0,0,.1)'}`,
-                  font: '400 12px Outfit,sans-serif',
-                  outline: 'none', background: '#fff',
-                  boxShadow: '0 1px 3px rgba(0,0,0,.04)',
-                  color: '#333',
-                }}
-              />
-            </div>
-
-            <div style={{ width: 1, height: 20, background: 'rgba(0,0,0,.1)', flexShrink: 0 }}/>
-
-            {/* Area */}
-            <select
-              value={area}
-              onChange={e => pushFilters({ area: e.target.value })}
-              style={{
-                height: 34, padding: '0 28px 0 12px',
-                borderRadius: 999,
-                border: `1.5px solid ${area ? '#F07828' : 'rgba(0,0,0,.1)'}`,
-                background: `${area ? '#FFF0E6' : '#fff'} ${CHEVRON_SVG} no-repeat right 9px center`,
-                color: area ? '#F07828' : '#555',
-                font: `${area ? '700' : '500'} 12.5px Outfit,sans-serif`,
-                cursor: 'pointer', outline: 'none',
-                WebkitAppearance: 'none', appearance: 'none',
-                flexShrink: 0,
-                boxShadow: area ? '0 2px 8px rgba(240,120,40,.18)' : '0 1px 3px rgba(0,0,0,.05)',
-              }}
-            >
-              <option value="">All areas</option>
-              {AREAS.map(a => <option key={a} value={a}>{a}</option>)}
-            </select>
-
-            {hasActiveFilters && (
+        {/* ── Row 3: Filters (desktop) ─────────────────────── */}
+        <div className="container filter-desktop" style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 2,
+          paddingTop: 7,
+          paddingBottom: 7,
+        }}>
+          {/* Price presets */}
+          {PRICE_PRESETS.map(preset => {
+            const active = matchesPreset(preset);
+            return (
               <button
-                onClick={clearFilters}
-                style={{
-                  height: 34, padding: '0 12px',
-                  border: '1.5px solid rgba(0,0,0,.08)',
-                  borderRadius: 999,
-                  background: '#fff',
-                  font: '500 12px Outfit,sans-serif',
-                  color: '#888', cursor: 'pointer',
-                  flexShrink: 0,
-                  display: 'flex', alignItems: 'center', gap: 5,
-                }}
+                key={preset.label}
+                onClick={() => matchesPreset(preset)
+                  ? pushFilters({ min: '', max: '' })
+                  : pushFilters({ min: preset.min, max: preset.max })
+                }
+                className={`lfb-chip${active ? ' lfb-chip-active' : ''}`}
               >
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
-                  <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-                </svg>
-                Clear
+                {preset.label}
               </button>
-            )}
+            );
+          })}
 
-            {/* Spacer */}
-            <div style={{ flex: 1 }}/>
+          {/* Divider */}
+          <div style={{ width: 1, height: 14, background: 'rgba(0,0,0,.12)', flexShrink: 0, margin: '0 6px' }}/>
 
-            {/* Sort - always visible on right */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
-              <span style={{
-                font: '500 12px Outfit,sans-serif',
-                color: '#999',
-                letterSpacing: '.02em',
-                textTransform: 'uppercase',
-                fontSize: 11,
-              }}>Sort</span>
-              <select
-                value={sort}
-                onChange={e => pushFilters({ sort: e.target.value })}
-                style={{
-                  height: 34, padding: '0 28px 0 12px',
-                  borderRadius: 999,
-                  border: `1.5px solid ${sort !== 'newest' ? '#F07828' : 'rgba(0,0,0,.1)'}`,
-                  background: `${sort !== 'newest' ? '#FFF0E6' : '#fff'} ${CHEVRON_SVG} no-repeat right 9px center`,
-                  color: sort !== 'newest' ? '#F07828' : '#555',
-                  font: `${sort !== 'newest' ? '700' : '500'} 12.5px Outfit,sans-serif`,
-                  cursor: 'pointer', outline: 'none',
-                  WebkitAppearance: 'none', appearance: 'none',
-                  boxShadow: sort !== 'newest' ? '0 2px 8px rgba(240,120,40,.18)' : '0 1px 3px rgba(0,0,0,.05)',
-                }}
-              >
-                {SORT_OPTIONS.map(opt => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
-            </div>
+          {/* Custom price range */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            <input
+              type="number" placeholder="Min"
+              value={localMin}
+              onChange={e => setLocalMin(e.target.value)}
+              onBlur={applyCustomPrice}
+              onKeyDown={e => e.key === 'Enter' && applyCustomPrice()}
+              style={{
+                width: 64, height: 28, padding: '0 9px',
+                borderRadius: 6,
+                border: `1px solid ${minPrice && !PRICE_PRESETS.some(p => p.min === minPrice) ? '#F07828' : 'rgba(0,0,0,.13)'}`,
+                font: '400 12px Outfit,sans-serif',
+                outline: 'none', background: '#fff', color: '#333',
+              }}
+            />
+            <span style={{ font: '400 12px Outfit,sans-serif', color: '#C0BAB0' }}>–</span>
+            <input
+              type="number" placeholder="Max"
+              value={localMax}
+              onChange={e => setLocalMax(e.target.value)}
+              onBlur={applyCustomPrice}
+              onKeyDown={e => e.key === 'Enter' && applyCustomPrice()}
+              style={{
+                width: 64, height: 28, padding: '0 9px',
+                borderRadius: 6,
+                border: `1px solid ${maxPrice && !PRICE_PRESETS.some(p => p.max === maxPrice) ? '#F07828' : 'rgba(0,0,0,.13)'}`,
+                font: '400 12px Outfit,sans-serif',
+                outline: 'none', background: '#fff', color: '#333',
+              }}
+            />
           </div>
 
-          {/* Mobile filter bar */}
-          <div className="container filter-mobile" style={{
-            display: 'none',
-            alignItems: 'center',
-            gap: 8,
-            paddingTop: 10,
-            paddingBottom: 10,
-          }}>
+          {/* Divider */}
+          <div style={{ width: 1, height: 14, background: 'rgba(0,0,0,.12)', flexShrink: 0, margin: '0 6px' }}/>
+
+          {/* Area */}
+          <select
+            value={area}
+            onChange={e => pushFilters({ area: e.target.value })}
+            style={{
+              height: 28, padding: '0 22px 0 9px',
+              borderRadius: 6,
+              border: `1px solid ${area ? '#F07828' : 'rgba(0,0,0,.13)'}`,
+              background: `${area ? 'rgba(240,120,40,.08)' : 'transparent'} ${CHEVRON_SVG} no-repeat right 6px center`,
+              color: area ? '#F07828' : '#666',
+              font: `${area ? '700' : '500'} 12px Outfit,sans-serif`,
+              cursor: 'pointer', outline: 'none',
+              WebkitAppearance: 'none', appearance: 'none',
+              flexShrink: 0,
+            }}
+          >
+            <option value="">All areas</option>
+            {AREAS.map(a => <option key={a} value={a}>{a}</option>)}
+          </select>
+
+          {/* Clear */}
+          {hasActiveFilters && (
             <button
-              onClick={() => setShowFilters(true)}
+              onClick={clearFilters}
               style={{
-                height: 40, padding: '0 16px',
-                borderRadius: 999,
-                border: `1.5px solid ${activeFilterCount > 0 ? '#F07828' : 'rgba(0,0,0,.1)'}`,
-                background: activeFilterCount > 0 ? '#FFF0E6' : '#fff',
-                color: activeFilterCount > 0 ? '#F07828' : '#555',
-                font: `${activeFilterCount > 0 ? '700' : '500'} 13px Outfit,sans-serif`,
-                cursor: 'pointer',
-                display: 'flex', alignItems: 'center', gap: 7,
-                flexShrink: 0,
-                boxShadow: activeFilterCount > 0
-                  ? '0 2px 10px rgba(240,120,40,.2)'
-                  : '0 1px 4px rgba(0,0,0,.06)',
+                height: 28, padding: '0 9px',
+                border: 'none', borderRadius: 6,
+                background: 'transparent',
+                font: '500 12px Outfit,sans-serif',
+                color: '#B0A898', cursor: 'pointer',
+                flexShrink: 0, display: 'flex', alignItems: 'center', gap: 4,
               }}
             >
-              <svg width="14" height="13" viewBox="0 0 14 13" fill="none"
-                stroke="currentColor" strokeWidth="1.75" strokeLinecap="round"
-                aria-hidden="true"
-              >
-                <line x1="1" y1="2" x2="13" y2="2"/>
-                <line x1="3" y1="6.5" x2="11" y2="6.5"/>
-                <line x1="5.5" y1="11" x2="8.5" y2="11"/>
+              <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
               </svg>
-              Filters
-              {activeFilterCount > 0 && (
-                <span style={{
-                  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                  minWidth: 20, height: 20, borderRadius: 999,
-                  padding: '0 5px',
-                  background: '#F07828', color: '#fff',
-                  font: '700 11px Outfit,sans-serif',
-                }}>
-                  {activeFilterCount}
-                </span>
-              )}
+              Clear
             </button>
+          )}
 
+          {/* Push sort to the right */}
+          <div style={{ flex: 1 }}/>
+
+          {/* Sort */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            <span style={{ font: '500 11px/1 Outfit,sans-serif', color: '#B0A898', textTransform: 'uppercase', letterSpacing: '.06em' }}>Sort</span>
             <select
               value={sort}
               onChange={e => pushFilters({ sort: e.target.value })}
               style={{
-                flex: 1,
-                height: 40, padding: '0 28px 0 12px',
-                borderRadius: 999,
-                border: `1.5px solid ${sort !== 'newest' ? '#F07828' : 'rgba(0,0,0,.1)'}`,
-                background: `${sort !== 'newest' ? '#FFF0E6' : '#fff'} ${CHEVRON_SVG} no-repeat right 11px center`,
-                color: sort !== 'newest' ? '#F07828' : '#555',
-                font: `${sort !== 'newest' ? '700' : '500'} 13px Outfit,sans-serif`,
+                height: 28, padding: '0 22px 0 9px',
+                borderRadius: 6,
+                border: `1px solid ${sort !== 'newest' ? '#F07828' : 'rgba(0,0,0,.13)'}`,
+                background: `${sort !== 'newest' ? 'rgba(240,120,40,.08)' : 'transparent'} ${CHEVRON_SVG} no-repeat right 6px center`,
+                color: sort !== 'newest' ? '#F07828' : '#666',
+                font: `${sort !== 'newest' ? '700' : '500'} 12px Outfit,sans-serif`,
                 cursor: 'pointer', outline: 'none',
                 WebkitAppearance: 'none', appearance: 'none',
-                boxShadow: sort !== 'newest' ? '0 2px 10px rgba(240,120,40,.2)' : '0 1px 4px rgba(0,0,0,.06)',
               }}
             >
               {SORT_OPTIONS.map(opt => (
@@ -457,6 +325,71 @@ export default function ListingsFilterBar() {
             </select>
           </div>
         </div>
+
+        {/* ── Row 3: Mobile filter bar ─────────────────────── */}
+        <div className="container filter-mobile" style={{
+          display: 'none',
+          alignItems: 'center',
+          gap: 8,
+          paddingTop: 8,
+          paddingBottom: 8,
+        }}>
+          <button
+            onClick={() => setShowFilters(true)}
+            style={{
+              height: 36, padding: '0 14px',
+              borderRadius: 8,
+              border: `1.5px solid ${activeFilterCount > 0 ? '#F07828' : 'rgba(0,0,0,.1)'}`,
+              background: activeFilterCount > 0 ? '#FFF0E6' : '#fff',
+              color: activeFilterCount > 0 ? '#F07828' : '#555',
+              font: `${activeFilterCount > 0 ? '700' : '500'} 13px Outfit,sans-serif`,
+              cursor: 'pointer',
+              display: 'flex', alignItems: 'center', gap: 6,
+              flexShrink: 0,
+            }}
+          >
+            <svg width="13" height="12" viewBox="0 0 14 13" fill="none"
+              stroke="currentColor" strokeWidth="1.75" strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <line x1="1" y1="2" x2="13" y2="2"/>
+              <line x1="3" y1="6.5" x2="11" y2="6.5"/>
+              <line x1="5.5" y1="11" x2="8.5" y2="11"/>
+            </svg>
+            Filters
+            {activeFilterCount > 0 && (
+              <span style={{
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                minWidth: 18, height: 18, borderRadius: 999, padding: '0 4px',
+                background: '#F07828', color: '#fff',
+                font: '700 10px Outfit,sans-serif',
+              }}>
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+
+          <select
+            value={sort}
+            onChange={e => pushFilters({ sort: e.target.value })}
+            style={{
+              flex: 1,
+              height: 36, padding: '0 26px 0 12px',
+              borderRadius: 8,
+              border: `1.5px solid ${sort !== 'newest' ? '#F07828' : 'rgba(0,0,0,.1)'}`,
+              background: `${sort !== 'newest' ? '#FFF0E6' : '#fff'} ${CHEVRON_SVG} no-repeat right 10px center`,
+              color: sort !== 'newest' ? '#F07828' : '#555',
+              font: `${sort !== 'newest' ? '700' : '500'} 13px Outfit,sans-serif`,
+              cursor: 'pointer', outline: 'none',
+              WebkitAppearance: 'none', appearance: 'none',
+            }}
+          >
+            {SORT_OPTIONS.map(opt => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
+        </div>
+
       </div>
       {/* ============ END STICKY FILTER BAR ============ */}
 
@@ -621,12 +554,77 @@ export default function ListingsFilterBar() {
           from { transform: translateY(100%); }
           to   { transform: translateY(0);    }
         }
-        /* Sticky only on desktop — mobile nav already handles navigation */
+
+        /* Sticky on desktop — mobile nav handles its own navigation */
         .lfb-bar {
           position: sticky;
           top: 64px;
           z-index: 40;
         }
+
+        /* Category tab strip */
+        .lfb-tabs-scroll {
+          overflow-x: auto;
+          scrollbar-width: none;
+          -webkit-overflow-scrolling: touch;
+          padding-bottom: 0;
+        }
+        .lfb-tabs-scroll::-webkit-scrollbar { display: none; }
+        .lfb-tabs {
+          display: flex;
+          gap: 0;
+          min-width: max-content;
+        }
+
+        /* Individual tab */
+        .lfb-tab {
+          flex-shrink: 0;
+          height: 36px;
+          padding: 0 15px;
+          border: none;
+          border-bottom: 2px solid transparent;
+          background: transparent;
+          color: #777;
+          font: 500 13px Outfit,sans-serif;
+          cursor: pointer;
+          white-space: nowrap;
+          transition: color .18s, border-color .18s, font-weight .1s;
+          letter-spacing: 0;
+        }
+        .lfb-tab:hover {
+          color: #444;
+        }
+        .lfb-tab-active {
+          color: #F07828;
+          font-weight: 700;
+          border-bottom-color: #F07828;
+          letter-spacing: -.01em;
+        }
+
+        /* Price preset chips */
+        .lfb-chip {
+          flex-shrink: 0;
+          height: 28px;
+          padding: 0 10px;
+          border: none;
+          border-radius: 6px;
+          background: transparent;
+          color: #777;
+          font: 500 12px Outfit,sans-serif;
+          cursor: pointer;
+          transition: all .15s;
+          white-space: nowrap;
+        }
+        .lfb-chip:hover {
+          background: rgba(0,0,0,.05);
+          color: #444;
+        }
+        .lfb-chip-active {
+          background: rgba(240,120,40,.12);
+          color: #F07828;
+          font-weight: 700;
+        }
+
         @media (max-width: 639px) {
           .lfb-bar {
             position: relative;
@@ -636,6 +634,7 @@ export default function ListingsFilterBar() {
           .filter-desktop { display: none !important; }
           .filter-mobile  { display: flex !important; }
         }
+
         input[type="search"]::-webkit-search-cancel-button { display: none; }
         input[type="number"]::-webkit-inner-spin-button,
         input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
