@@ -64,7 +64,8 @@ export async function GET(req: NextRequest) {
         query = query.in('seller_phone', phones);
       } else if (sellerType === 'parent') {
         // PostgREST not.in() — exclude shop phones
-        query = (query as ReturnType<typeof supabase.from>).not('seller_phone', 'in', `(${phones.map(p => `"${p}"`).join(',')})`);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        query = (query as any).not('seller_phone', 'in', `(${phones.map(p => `"${p}"`).join(',')})`);
       }
     } else if (sellerType === 'shop' && shopPhoneSet !== null && shopPhoneSet.size === 0) {
       // No shops at all — return empty
