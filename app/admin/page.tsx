@@ -57,7 +57,7 @@ interface StatsData {
   demand_gaps: { query: string; count: number }[];
 }
 
-type AdminView   = 'home' | 'queue' | 'notifications' | 'post' | 'market' | 'blog' | 'shops';
+type AdminView   = 'home' | 'queue' | 'notifications' | 'post' | 'market' | 'blog' | 'shops' | 'leads';
 type ModTab      = 'pending' | 'live' | 'rejected';
 type BlogEdMode  = 'generate' | 'manual';
 
@@ -110,6 +110,7 @@ const NAV_ITEMS: { id: AdminView; label: string; icon: string }[] = [
   { id: 'market', label: 'Market',  icon: 'M18 20V10M12 20V4M6 20v-6' },
   { id: 'blog',   label: 'Blog',    icon: 'M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z' },
   { id: 'shops',  label: 'Shops',   icon: 'M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4zM3 6h18M16 10a4 4 0 01-8 0' },
+  { id: 'leads',  label: 'Leads',   icon: 'M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75' },
 ];
 
 // ── Pin Screen ────────────────────────────────────────────────────────────────
@@ -292,6 +293,25 @@ export default function AdminPage() {
 
   // Shops
   interface ShopRow { id: string; phone: string; display_name: string; profile_slug: string; neighbourhood: string | null; avatar_url: string | null; shop_name: string | null; shop_bio: string | null; shop_areas: string[]; is_shop: boolean; verified_shop: boolean; subscription_tier: string; subscription_expires_at: string | null; listing_count: number; created_at: string; shop_pin: string | null; }
+
+  // ── Leads types ─────────────────────────────────────────────────────────────
+  interface LeadRow {
+    id: string; name: string; phone: string | null; email: string | null;
+    icp_type: 'parent' | 'kiosk'; source: string; status: string;
+    notes: string | null; location: string | null;
+    follow_up_count: number; next_follow_up_at: string | null;
+    last_contacted_at: string | null; converted_at: string | null;
+    created_at: string; updated_at: string;
+  }
+  const BLANK_LEAD = { name: '', phone: '', email: '', icp_type: 'parent' as 'parent'|'kiosk', source: 'other', notes: '', location: '' };
+  const [leads, setLeads]                   = useState<LeadRow[]>([]);
+  const [leadsLoading, setLeadsLoading]     = useState(false);
+  const [leadsFilter, setLeadsFilter]       = useState<{ status: string; icp: string }>({ status: 'all', icp: 'all' });
+  const [leadForm, setLeadForm]             = useState(BLANK_LEAD);
+  const [leadFormOpen, setLeadFormOpen]     = useState(false);
+  const [leadSaving, setLeadSaving]         = useState(false);
+  const [leadMsg, setLeadMsg]               = useState('');
+  const [leadActionLoading, setLeadActionLoading] = useState('');
   const [shops, setShops]               = useState<ShopRow[]>([]);
   const [shopsLoading, setShopsLoading] = useState(false);
   const [shopSearch, setShopSearch]     = useState('');
@@ -373,6 +393,22 @@ export default function AdminPage() {
   useEffect(() => {
     if (authed && view === 'shops') fetchShops();
   }, [authed, view, fetchShops]);
+
+  const fetchLeads = useCallback(async () => {
+    setLeadsLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (leadsFilter.status !== 'all') params.set('status', leadsFilter.status);
+      if (leadsFilter.icp    !== 'all') params.set('icp',    leadsFilter.icp);
+      const res  = await fetch(`/api/admin/leads?${params}`, { headers: { 'x-admin-pin': ADMIN_PIN } });
+      const data = await res.json();
+      setLeads(data.leads || []);
+    } catch { setLeads([]); } finally { setLeadsLoading(false); }
+  }, [leadsFilter]);
+
+  useEffect(() => {
+    if (authed && view === 'leads') fetchLeads();
+  }, [authed, view, fetchLeads]);
 
   async function updateStatus(id: string, status: 'live' | 'rejected') {
     setActionLoading(id + status);
@@ -2032,6 +2068,304 @@ export default function AdminPage() {
     );
   }
 
+  // VIEW: LEADS (Lead Engine)
+  // ========================================================================
+  function renderLeads() {
+    const statusColors: Record<string, { bg: string; fg: string; label: string }> = {
+      new:         { bg: '#EEF2FF', fg: '#3730A3', label: 'New' },
+      contacted:   { bg: '#FFFBEB', fg: '#B45309', label: 'Contacted' },
+      follow_up_1: { bg: '#FFF7ED', fg: '#C2410C', label: 'Follow-up 1' },
+      follow_up_2: { bg: '#FEF2F2', fg: '#B91C1C', label: 'Follow-up 2' },
+      converted:   { bg: '#ECFDF5', fg: '#065F46', label: 'Converted ✓' },
+      dead:        { bg: '#F9FAFB', fg: '#6B7280', label: 'Archived' },
+    };
+
+    const sourceLabels: Record<string, string> = {
+      ground: 'Ground', google_ads: 'Google Ads', facebook_group: 'Facebook',
+      whatsapp_group: 'WhatsApp Group', referral: 'Referral', organic: 'Organic', other: 'Other',
+    };
+
+    // Stats
+    const total      = leads.length;
+    const today      = new Date().toDateString();
+    const newToday   = leads.filter(l => new Date(l.created_at).toDateString() === today).length;
+    const converted  = leads.filter(l => l.status === 'converted').length;
+    const contacted  = leads.filter(l => ['contacted','follow_up_1','follow_up_2'].includes(l.status)).length;
+    const kioskLeads = leads.filter(l => l.icp_type === 'kiosk').length;
+    const parentLeads= leads.filter(l => l.icp_type === 'parent').length;
+
+    async function sendWA(leadId: string) {
+      setLeadActionLoading(leadId + '_wa');
+      try {
+        const res = await fetch(`/api/admin/leads/${leadId}/whatsapp`, {
+          method: 'POST', headers: { 'x-admin-pin': ADMIN_PIN },
+        });
+        const d = await res.json();
+        if (res.ok) { setLeadMsg('✓ WhatsApp sent'); fetchLeads(); }
+        else setLeadMsg('✗ ' + (d.error || 'WA failed'));
+      } catch { setLeadMsg('✗ Network error'); }
+      finally { setLeadActionLoading(''); setTimeout(() => setLeadMsg(''), 4000); }
+    }
+
+    async function sendEmail(leadId: string) {
+      setLeadActionLoading(leadId + '_email');
+      try {
+        const res = await fetch(`/api/admin/leads/${leadId}/email`, {
+          method: 'POST', headers: { 'x-admin-pin': ADMIN_PIN },
+        });
+        const d = await res.json();
+        if (res.ok) { setLeadMsg('✓ Email sent'); fetchLeads(); }
+        else setLeadMsg('✗ ' + (d.error || 'Email failed'));
+      } catch { setLeadMsg('✗ Network error'); }
+      finally { setLeadActionLoading(''); setTimeout(() => setLeadMsg(''), 4000); }
+    }
+
+    async function markStatus(leadId: string, status: string) {
+      setLeadActionLoading(leadId + '_status');
+      try {
+        await fetch(`/api/admin/leads/${leadId}`, {
+          method: 'PATCH',
+          headers: { 'x-admin-pin': ADMIN_PIN, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status }),
+        });
+        fetchLeads();
+      } finally { setLeadActionLoading(''); }
+    }
+
+    async function saveLead() {
+      if (!leadForm.name || !leadForm.icp_type) { setLeadMsg('Name and ICP type are required'); return; }
+      setLeadSaving(true);
+      try {
+        const res = await fetch('/api/admin/leads', {
+          method: 'POST',
+          headers: { 'x-admin-pin': ADMIN_PIN, 'Content-Type': 'application/json' },
+          body: JSON.stringify(leadForm),
+        });
+        const d = await res.json();
+        if (res.ok) {
+          setLeadMsg('✓ Lead added');
+          setLeadForm(BLANK_LEAD);
+          setLeadFormOpen(false);
+          fetchLeads();
+        } else { setLeadMsg('✗ ' + (d.error || 'Save failed')); }
+      } catch { setLeadMsg('✗ Network error'); }
+      finally { setLeadSaving(false); setTimeout(() => setLeadMsg(''), 5000); }
+    }
+
+    return (
+      <div>
+        <h2 style={{ fontSize: 20, fontWeight: 700, color: '#1a1a1a', marginBottom: 4 }}>Lead Engine</h2>
+        <p style={{ fontSize: 13, color: '#888', marginBottom: 20 }}>Manage and follow up with parent &amp; kiosk leads</p>
+
+        {/* Stats row */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10, marginBottom: 20 }}>
+          {[
+            { label: 'Total Leads', value: total },
+            { label: 'New Today',   value: newToday, accent: '#F07828' },
+            { label: 'In Pipeline', value: contacted },
+            { label: 'Converted',   value: converted, accent: '#7DC243' },
+            { label: 'Parents',     value: parentLeads },
+            { label: 'Kiosks',      value: kioskLeads, accent: '#F07828' },
+          ].map(stat => (
+            <div key={stat.label} style={{ background: '#fff', border: '1px solid #EEE9E0', borderRadius: 10, padding: '12px 14px' }}>
+              <div style={{ fontSize: 22, fontWeight: 700, color: stat.accent || '#1a1a1a' }}>{stat.value}</div>
+              <div style={{ fontSize: 11, color: '#888', marginTop: 2 }}>{stat.label}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* Toolbar */}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
+          <select
+            value={leadsFilter.status}
+            onChange={e => setLeadsFilter(f => ({ ...f, status: e.target.value }))}
+            style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid #EEE9E0', fontSize: 13 }}
+          >
+            <option value="all">All Statuses</option>
+            <option value="new">New</option>
+            <option value="contacted">Contacted</option>
+            <option value="follow_up_1">Follow-up 1</option>
+            <option value="follow_up_2">Follow-up 2</option>
+            <option value="converted">Converted</option>
+            <option value="dead">Archived</option>
+          </select>
+          <select
+            value={leadsFilter.icp}
+            onChange={e => setLeadsFilter(f => ({ ...f, icp: e.target.value }))}
+            style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid #EEE9E0', fontSize: 13 }}
+          >
+            <option value="all">All ICPs</option>
+            <option value="parent">Parents</option>
+            <option value="kiosk">Kiosk Owners</option>
+          </select>
+          <button onClick={fetchLeads} style={{ padding: '7px 14px', borderRadius: 8, border: '1px solid #EEE9E0', background: '#fff', fontSize: 13, cursor: 'pointer' }}>↻ Refresh</button>
+          <button
+            onClick={() => setLeadFormOpen(o => !o)}
+            style={{ marginLeft: 'auto', padding: '8px 16px', borderRadius: 8, background: '#F07828', color: '#fff', border: 'none', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}
+          >
+            + Add Lead
+          </button>
+        </div>
+
+        {/* Flash message */}
+        {leadMsg && (
+          <div style={{ padding: '10px 14px', borderRadius: 8, background: leadMsg.startsWith('✓') ? '#ECFDF5' : '#FEF2F2', color: leadMsg.startsWith('✓') ? '#065F46' : '#B91C1C', marginBottom: 14, fontSize: 13 }}>
+            {leadMsg}
+          </div>
+        )}
+
+        {/* Add Lead form */}
+        {leadFormOpen && (
+          <div style={{ background: '#fff', border: '1px solid #EEE9E0', borderRadius: 12, padding: 20, marginBottom: 20 }}>
+            <h3 style={{ fontSize: 15, fontWeight: 600, marginBottom: 16, color: '#1a1a1a' }}>Add New Lead</h3>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+              {[
+                { label: 'Full Name *', key: 'name', type: 'text', placeholder: 'Jane Mwangi' },
+                { label: 'Phone', key: 'phone', type: 'tel', placeholder: '0712345678' },
+                { label: 'Email', key: 'email', type: 'email', placeholder: 'jane@email.com' },
+                { label: 'Location / Market', key: 'location', type: 'text', placeholder: 'Gikomba, Westlands...' },
+              ].map(f => (
+                <div key={f.key}>
+                  <label style={{ display: 'block', fontSize: 12, color: '#666', marginBottom: 4 }}>{f.label}</label>
+                  <input
+                    type={f.type}
+                    placeholder={f.placeholder}
+                    value={(leadForm as Record<string,string>)[f.key] || ''}
+                    onChange={e => setLeadForm(prev => ({ ...prev, [f.key]: e.target.value }))}
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #EEE9E0', fontSize: 13, boxSizing: 'border-box' }}
+                  />
+                </div>
+              ))}
+              <div>
+                <label style={{ display: 'block', fontSize: 12, color: '#666', marginBottom: 4 }}>ICP Type *</label>
+                <select
+                  value={leadForm.icp_type}
+                  onChange={e => setLeadForm(prev => ({ ...prev, icp_type: e.target.value as 'parent'|'kiosk' }))}
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #EEE9E0', fontSize: 13 }}
+                >
+                  <option value="parent">Parent (C2C)</option>
+                  <option value="kiosk">Kiosk Owner (B2B)</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 12, color: '#666', marginBottom: 4 }}>Source</label>
+                <select
+                  value={leadForm.source}
+                  onChange={e => setLeadForm(prev => ({ ...prev, source: e.target.value }))}
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #EEE9E0', fontSize: 13 }}
+                >
+                  {Object.entries(sourceLabels).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              </div>
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <label style={{ display: 'block', fontSize: 12, color: '#666', marginBottom: 4 }}>Notes</label>
+              <textarea
+                value={leadForm.notes}
+                onChange={e => setLeadForm(prev => ({ ...prev, notes: e.target.value }))}
+                placeholder="Items they sell, area, anything relevant..."
+                rows={2}
+                style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #EEE9E0', fontSize: 13, resize: 'vertical', boxSizing: 'border-box' }}
+              />
+            </div>
+            <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+              <button onClick={saveLead} disabled={leadSaving} style={{ padding: '9px 20px', borderRadius: 8, background: '#F07828', color: '#fff', border: 'none', fontWeight: 600, fontSize: 13, cursor: 'pointer', opacity: leadSaving ? 0.6 : 1 }}>
+                {leadSaving ? 'Saving...' : 'Add Lead'}
+              </button>
+              <button onClick={() => { setLeadFormOpen(false); setLeadForm(BLANK_LEAD); }} style={{ padding: '9px 16px', borderRadius: 8, border: '1px solid #EEE9E0', background: '#fff', fontSize: 13, cursor: 'pointer' }}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Leads list */}
+        {leadsLoading ? (
+          <div style={{ textAlign: 'center', color: '#888', padding: 40 }}>Loading leads...</div>
+        ) : leads.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: 48, color: '#888' }}>
+            <div style={{ fontSize: 36, marginBottom: 10 }}>📋</div>
+            <div style={{ fontWeight: 600, marginBottom: 6 }}>No leads yet</div>
+            <div style={{ fontSize: 13 }}>Add your first lead from ground prospecting, referrals, or Google Ads</div>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {leads.map(lead => {
+              const sc    = statusColors[lead.status] || statusColors.new;
+              const isWaLoading    = leadActionLoading === lead.id + '_wa';
+              const isEmailLoading = leadActionLoading === lead.id + '_email';
+              const dueNow = lead.next_follow_up_at && new Date(lead.next_follow_up_at) <= new Date();
+
+              return (
+                <div key={lead.id} style={{ background: '#fff', border: `1px solid ${dueNow ? '#F07828' : '#EEE9E0'}`, borderRadius: 12, padding: '14px 16px', borderLeft: `4px solid ${lead.icp_type === 'kiosk' ? '#F07828' : '#7DC243'}` }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8 }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span style={{ fontWeight: 600, fontSize: 14, color: '#1a1a1a' }}>{lead.name}</span>
+                        <span style={{ padding: '2px 8px', borderRadius: 20, fontSize: 11, fontWeight: 600, background: lead.icp_type === 'kiosk' ? '#FFF7ED' : '#F0FDF4', color: lead.icp_type === 'kiosk' ? '#C2410C' : '#15803D' }}>
+                          {lead.icp_type === 'kiosk' ? 'Kiosk' : 'Parent'}
+                        </span>
+                        <span style={{ padding: '2px 8px', borderRadius: 20, fontSize: 11, fontWeight: 600, background: sc.bg, color: sc.fg }}>{sc.label}</span>
+                        {dueNow && <span style={{ padding: '2px 8px', borderRadius: 20, fontSize: 11, fontWeight: 600, background: '#FEF2F2', color: '#B91C1C' }}>⚡ Follow-up due</span>}
+                      </div>
+                      <div style={{ display: 'flex', gap: 12, marginTop: 6, flexWrap: 'wrap' }}>
+                        {lead.phone && <span style={{ fontSize: 12, color: '#666' }}>📱 {lead.phone}</span>}
+                        {lead.email && <span style={{ fontSize: 12, color: '#666' }}>✉ {lead.email}</span>}
+                        {lead.location && <span style={{ fontSize: 12, color: '#666' }}>📍 {lead.location}</span>}
+                        <span style={{ fontSize: 12, color: '#aaa' }}>{sourceLabels[lead.source] || lead.source} · {lead.follow_up_count} contact{lead.follow_up_count !== 1 ? 's' : ''}</span>
+                      </div>
+                      {lead.notes && <div style={{ fontSize: 12, color: '#666', marginTop: 6, fontStyle: 'italic' }}>{lead.notes.length > 100 ? lead.notes.slice(0, 100) + '…' : lead.notes}</div>}
+                    </div>
+
+                    {/* Actions */}
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                      {lead.phone && lead.status !== 'converted' && lead.status !== 'dead' && lead.follow_up_count < 3 && (
+                        <button
+                          onClick={() => sendWA(lead.id)}
+                          disabled={!!leadActionLoading}
+                          style={{ padding: '6px 12px', borderRadius: 8, background: '#25D366', color: '#fff', border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer', opacity: isWaLoading ? 0.6 : 1 }}
+                        >
+                          {isWaLoading ? '...' : '💬 WA'}
+                        </button>
+                      )}
+                      {lead.email && lead.status !== 'converted' && lead.status !== 'dead' && lead.follow_up_count < 3 && (
+                        <button
+                          onClick={() => sendEmail(lead.id)}
+                          disabled={!!leadActionLoading}
+                          style={{ padding: '6px 12px', borderRadius: 8, background: '#1a73e8', color: '#fff', border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer', opacity: isEmailLoading ? 0.6 : 1 }}
+                        >
+                          {isEmailLoading ? '...' : '📧 Email'}
+                        </button>
+                      )}
+                      {lead.status !== 'converted' && (
+                        <button
+                          onClick={() => markStatus(lead.id, 'converted')}
+                          disabled={!!leadActionLoading}
+                          style={{ padding: '6px 12px', borderRadius: 8, background: '#7DC243', color: '#fff', border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                        >
+                          ✓ Converted
+                        </button>
+                      )}
+                      {lead.status !== 'dead' && (
+                        <button
+                          onClick={() => markStatus(lead.id, 'dead')}
+                          disabled={!!leadActionLoading}
+                          style={{ padding: '6px 10px', borderRadius: 8, background: '#F9FAFB', color: '#6B7280', border: '1px solid #E5E7EB', fontSize: 12, cursor: 'pointer' }}
+                        >
+                          Archive
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   // VIEW: BLOG (CMS - full logic preserved)
   // ========================================================================
   function renderBlog() {
@@ -2430,6 +2764,7 @@ export default function AdminPage() {
             {view === 'market' && renderMarket()}
             {view === 'blog'   && renderBlog()}
             {view === 'shops'  && renderShops()}
+            {view === 'leads'  && renderLeads()}
           </div>
         </main>
 
