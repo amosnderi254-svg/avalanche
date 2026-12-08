@@ -2,6 +2,18 @@ import Link from 'next/link';
 
 const FOUNDED = 2024;
 
+// Deep navy footer palette
+const NAV = {
+  bg:      '#0F172A',
+  brand:   '#F07828',   // orange — pops hard on navy
+  wa:      '#7DC243',   // green WhatsApp link
+  heading: 'rgba(232,239,255,0.45)',  // muted column labels
+  link:    'rgba(232,239,255,0.72)',  // nav links
+  muted:   'rgba(232,239,255,0.38)', // bottom bar text
+  divider: 'rgba(232,239,255,0.10)', // hairline
+  tagline: 'rgba(232,239,255,0.60)', // brand tagline
+} as const;
+
 function getCopyrightYear(): string {
   const current = new Date().getFullYear();
   return current > FOUNDED ? `${FOUNDED} - ${current}` : `${FOUNDED}`;
@@ -13,29 +25,28 @@ export default function Footer() {
   return (
     <footer style={{
       marginTop: 'auto',
-      borderTop: '1px solid var(--border)',
-      background: '#fafaf8',
+      background: NAV.bg,
     }}>
-      <div className="container" style={{ paddingTop: '48px', paddingBottom: '24px' }}>
+      <div className="container" style={{ paddingTop: '52px', paddingBottom: '28px' }}>
 
         {/* Top row */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 32, justifyContent: 'space-between', marginBottom: 36 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 32, justifyContent: 'space-between', marginBottom: 40 }}>
 
           {/* Brand */}
           <div style={{ minWidth: 180, maxWidth: 260 }}>
-            <div style={{ font: '700 18px Outfit,sans-serif', color: 'var(--orange)', marginBottom: 8 }}>
+            <div style={{ font: '800 20px Outfit,sans-serif', color: NAV.brand, marginBottom: 10, letterSpacing: '-0.02em' }}>
               MyTinyverse
             </div>
-            <p style={{ font: '400 13px/1.65 Outfit,sans-serif', color: 'var(--text-3)', margin: '0 0 16px', maxWidth: 220 }}>
-              Nairobi&apos;s trusted marketplace for gently used kids gear - bikes, strollers, toys and more.
+            <p style={{ font: '400 13px/1.7 Outfit,sans-serif', color: NAV.tagline, margin: '0 0 18px', maxWidth: 220 }}>
+              Nairobi&apos;s trusted marketplace for gently used kids gear — bikes, strollers, toys and more.
             </p>
             <a
               href="https://wa.me/254790784084?text=Hello%20MyTinyverse%2C%20I%20have%20a%20question."
               target="_blank"
               rel="noopener noreferrer"
               style={{
-                display: 'inline-flex', alignItems: 'center', gap: 6,
-                font: '500 13px Outfit,sans-serif', color: 'var(--green)',
+                display: 'inline-flex', alignItems: 'center', gap: 7,
+                font: '500 13px Outfit,sans-serif', color: NAV.wa,
                 textDecoration: 'none',
               }}
             >
@@ -48,10 +59,10 @@ export default function Footer() {
 
           {/* Marketplace */}
           <div>
-            <div style={{ font: '600 11px Outfit,sans-serif', color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 14 }}>
+            <div style={{ font: '700 11px Outfit,sans-serif', color: NAV.heading, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 16 }}>
               Marketplace
             </div>
-            <nav style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <nav style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
               {[
                 { href: '/', label: 'Browse all items' },
                 { href: '/sell', label: 'Sell your gear' },
@@ -61,7 +72,7 @@ export default function Footer() {
                 { href: '/?cat=toys', label: 'Toys and games' },
                 { href: '/?cat=baby-gear', label: 'Baby gear' },
               ].map(l => (
-                <Link key={l.href} href={l.href} style={{ font: '400 14px Outfit,sans-serif', color: 'var(--text-2)', textDecoration: 'none' }}>
+                <Link key={l.href} href={l.href} style={{ font: '400 14px Outfit,sans-serif', color: NAV.link, textDecoration: 'none' }}>
                   {l.label}
                 </Link>
               ))}
@@ -70,10 +81,10 @@ export default function Footer() {
 
           {/* Company */}
           <div>
-            <div style={{ font: '600 11px Outfit,sans-serif', color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 14 }}>
+            <div style={{ font: '700 11px Outfit,sans-serif', color: NAV.heading, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 16 }}>
               Company
             </div>
-            <nav style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <nav style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
               {[
                 { href: '/about', label: 'About us' },
                 { href: '/how-it-works', label: 'How it works' },
@@ -82,7 +93,7 @@ export default function Footer() {
                 { href: '/terms', label: 'Terms of use' },
                 { href: '/privacy', label: 'Privacy policy' },
               ].map(l => (
-                <Link key={l.href} href={l.href} style={{ font: '400 14px Outfit,sans-serif', color: 'var(--text-2)', textDecoration: 'none' }}>
+                <Link key={l.href} href={l.href} style={{ font: '400 14px Outfit,sans-serif', color: NAV.link, textDecoration: 'none' }}>
                   {l.label}
                 </Link>
               ))}
@@ -91,15 +102,15 @@ export default function Footer() {
 
           {/* Grow with us */}
           <div>
-            <div style={{ font: '600 11px Outfit,sans-serif', color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 14 }}>
+            <div style={{ font: '700 11px Outfit,sans-serif', color: NAV.heading, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 16 }}>
               Grow with us
             </div>
-            <nav style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <nav style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
               {[
                 { href: '/partner', label: 'Become a partner' },
                 { href: '/referral', label: 'Referral program' },
               ].map(l => (
-                <Link key={l.href} href={l.href} style={{ font: '400 14px Outfit,sans-serif', color: 'var(--text-2)', textDecoration: 'none' }}>
+                <Link key={l.href} href={l.href} style={{ font: '400 14px Outfit,sans-serif', color: NAV.link, textDecoration: 'none' }}>
                   {l.label}
                 </Link>
               ))}
@@ -108,12 +119,12 @@ export default function Footer() {
         </div>
 
         {/* Bottom bar */}
-        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 20, display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <p style={{ font: '400 12px Outfit,sans-serif', color: 'var(--text-3)', margin: 0 }}>
+        <div style={{ borderTop: `1px solid ${NAV.divider}`, paddingTop: 20, display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <p style={{ font: '400 12px Outfit,sans-serif', color: NAV.muted, margin: 0 }}>
             &copy; {year} MyTinyverse. All rights reserved.
           </p>
-          <p style={{ font: '400 12px Outfit,sans-serif', color: 'var(--text-3)', margin: 0 }}>
-            M-Pesa: Lipa na M-Pesa - Till 5002337
+          <p style={{ font: '400 12px Outfit,sans-serif', color: NAV.muted, margin: 0 }}>
+            M-Pesa: Lipa na M-Pesa · Till 5002337
           </p>
         </div>
       </div>
