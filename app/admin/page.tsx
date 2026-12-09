@@ -2,7 +2,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import type { Listing, Article, ArticleStatus } from '@/types';
-import ProspectFinder from '@/components/admin/ProspectFinder';
+import ProspectFinder, { SheetShell } from '@/components/admin/ProspectFinder';
+import { LEAD_ENGINE_CSS } from '@/components/admin/leadEngineStyles';
 import { SHOP_TIERS, FOUNDING_OFFER_SLOTS, shopTierLabel, shopTierCap, shopTierColors } from '@/lib/shop-tiers';
 
 // PIN is verified server-side on every API call; the value here gates the local PIN-entry UI only.
@@ -311,7 +312,9 @@ export default function AdminPage() {
   const [leadsFilter, setLeadsFilter]       = useState<{ status: string; icp: string }>({ status: 'all', icp: 'all' });
   const [leadForm, setLeadForm]             = useState(BLANK_LEAD);
   const [leadFormOpen, setLeadFormOpen]     = useState(false);
-  const [leadsTab, setLeadsTab]             = useState<'pipeline' | 'find'>('find');
+  const [leadsTab, setLeadsTab]             = useState<'discover' | 'outreach' | 'leads'>('discover');
+  const [outreachCount, setOutreachCount]   = useState(0);
+  const [leadMenu, setLeadMenu]             = useState<LeadRow | null>(null);
   const [leadSaving, setLeadSaving]         = useState(false);
   const [leadMsg, setLeadMsg]               = useState('');
   const [leadActionLoading, setLeadActionLoading] = useState('');
@@ -2090,323 +2093,230 @@ export default function AdminPage() {
   // VIEW: LEADS (Lead Engine)
   // ========================================================================
   function renderLeads() {
-    const statusColors: Record<string, { bg: string; fg: string; label: string }> = {
-      new:         { bg: '#EEF2FF', fg: '#3730A3', label: 'New' },
-      contacted:   { bg: '#FFFBEB', fg: '#B45309', label: 'Contacted' },
-      follow_up_1: { bg: '#FFF7ED', fg: '#C2410C', label: 'Follow-up 1' },
-      follow_up_2: { bg: '#FEF2F2', fg: '#B91C1C', label: 'Follow-up 2' },
-      converted:   { bg: '#ECFDF5', fg: '#065F46', label: 'Converted ✓' },
-      dead:        { bg: '#F9FAFB', fg: '#6B7280', label: 'Archived' },
+    const statusPill: Record<string, { cls: string; label: string }> = {
+      new:         { cls: 'info', label: 'New' },
+      contacted:   { cls: 'warn', label: 'Contacted' },
+      follow_up_1: { cls: 'warn', label: 'Follow-up 1' },
+      follow_up_2: { cls: 'warn', label: 'Follow-up 2' },
+      converted:   { cls: 'ok',   label: 'Converted' },
+      dead:        { cls: 'mute', label: 'Archived' },
     };
-
+    const statusFilters: [string, string][] = [
+      ['all', 'All'], ['new', 'New'], ['contacted', 'Contacted'], ['follow_up_1', 'Follow-up 1'],
+      ['follow_up_2', 'Follow-up 2'], ['converted', 'Converted'], ['dead', 'Archived'],
+    ];
     const sourceLabels: Record<string, string> = {
       ground: 'Ground', google_ads: 'Google Ads', facebook_group: 'Facebook',
       whatsapp_group: 'WhatsApp Group', referral: 'Referral', organic: 'Organic', other: 'Other',
     };
 
-    // Stats
-    const total      = leads.length;
-    const today      = new Date().toDateString();
-    const newToday   = leads.filter(l => new Date(l.created_at).toDateString() === today).length;
-    const converted  = leads.filter(l => l.status === 'converted').length;
-    const contacted  = leads.filter(l => ['contacted','follow_up_1','follow_up_2'].includes(l.status)).length;
-    const kioskLeads = leads.filter(l => l.icp_type === 'kiosk').length;
-    const parentLeads= leads.filter(l => l.icp_type === 'parent').length;
+    const isOpen   = (l: LeadRow) => !['converted', 'dead'].includes(l.status);
+    const dueCount = leads.filter(l => isOpen(l) && l.next_follow_up_at && new Date(l.next_follow_up_at) <= new Date()).length;
+    const inPipe   = leads.filter(l => ['contacted', 'follow_up_1', 'follow_up_2'].includes(l.status)).length;
+    const won      = leads.filter(l => l.status === 'converted').length;
+
+    const flash = (m: string) => { setLeadMsg(m); setTimeout(() => setLeadMsg(''), 4000); };
 
     async function sendWA(leadId: string) {
       setLeadActionLoading(leadId + '_wa');
       try {
-        const res = await fetch(`/api/admin/leads/${leadId}/whatsapp`, {
-          method: 'POST', headers: { 'x-admin-pin': ADMIN_PIN },
-        });
+        const res = await fetch(`/api/admin/leads/${leadId}/whatsapp`, { method: 'POST', headers: { 'x-admin-pin': ADMIN_PIN } });
         const d = await res.json();
-        if (res.ok) { setLeadMsg('✓ WhatsApp sent'); fetchLeads(); }
-        else setLeadMsg('✗ ' + (d.error || 'WA failed'));
-      } catch { setLeadMsg('✗ Network error'); }
-      finally { setLeadActionLoading(''); setTimeout(() => setLeadMsg(''), 4000); }
+        if (res.ok) { flash('WhatsApp sent'); fetchLeads(); } else flash(d.error || 'WhatsApp failed');
+      } catch { flash('Network error'); } finally { setLeadActionLoading(''); }
     }
-
     async function sendEmail(leadId: string) {
       setLeadActionLoading(leadId + '_email');
       try {
-        const res = await fetch(`/api/admin/leads/${leadId}/email`, {
-          method: 'POST', headers: { 'x-admin-pin': ADMIN_PIN },
-        });
+        const res = await fetch(`/api/admin/leads/${leadId}/email`, { method: 'POST', headers: { 'x-admin-pin': ADMIN_PIN } });
         const d = await res.json();
-        if (res.ok) { setLeadMsg('✓ Email sent'); fetchLeads(); }
-        else setLeadMsg('✗ ' + (d.error || 'Email failed'));
-      } catch { setLeadMsg('✗ Network error'); }
-      finally { setLeadActionLoading(''); setTimeout(() => setLeadMsg(''), 4000); }
+        if (res.ok) { flash('Email sent'); fetchLeads(); } else flash(d.error || 'Email failed');
+      } catch { flash('Network error'); } finally { setLeadActionLoading(''); }
     }
-
     async function markStatus(leadId: string, status: string) {
       setLeadActionLoading(leadId + '_status');
       try {
         await fetch(`/api/admin/leads/${leadId}`, {
-          method: 'PATCH',
-          headers: { 'x-admin-pin': ADMIN_PIN, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status }),
+          method: 'PATCH', headers: { 'x-admin-pin': ADMIN_PIN, 'Content-Type': 'application/json' }, body: JSON.stringify({ status }),
         });
         fetchLeads();
-      } finally { setLeadActionLoading(''); }
+      } finally { setLeadActionLoading(''); setLeadMenu(null); }
     }
-
     async function saveLead() {
-      if (!leadForm.name || !leadForm.icp_type) { setLeadMsg('Name and ICP type are required'); return; }
+      if (!leadForm.name.trim()) { flash('Add a name first'); return; }
       setLeadSaving(true);
       try {
         const res = await fetch('/api/admin/leads', {
-          method: 'POST',
-          headers: { 'x-admin-pin': ADMIN_PIN, 'Content-Type': 'application/json' },
-          body: JSON.stringify(leadForm),
+          method: 'POST', headers: { 'x-admin-pin': ADMIN_PIN, 'Content-Type': 'application/json' }, body: JSON.stringify(leadForm),
         });
         const d = await res.json();
-        if (res.ok) {
-          setLeadMsg('✓ Lead added');
-          setLeadForm(BLANK_LEAD);
-          setLeadFormOpen(false);
-          fetchLeads();
-        } else { setLeadMsg('✗ ' + (d.error || 'Save failed')); }
-      } catch { setLeadMsg('✗ Network error'); }
-      finally { setLeadSaving(false); setTimeout(() => setLeadMsg(''), 5000); }
+        if (res.ok) { flash('Lead added'); setLeadForm(BLANK_LEAD); setLeadFormOpen(false); fetchLeads(); }
+        else flash(d.error || 'Save failed');
+      } catch { flash('Network error'); } finally { setLeadSaving(false); }
     }
 
-    const leadsTabs = (
-      <div style={{ display: 'flex', gap: 6, marginBottom: 18 }}>
-        {([['find', '🔎 Find Prospects'], ['pipeline', `📋 My Leads (${leads.length})`]] as const).map(([v, l]) => (
-          <button
-            key={v}
-            onClick={() => setLeadsTab(v)}
-            style={{ padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer', border: `1px solid ${leadsTab === v ? '#F07828' : '#EEE9E0'}`, background: leadsTab === v ? '#FFF7ED' : '#fff', color: leadsTab === v ? '#C2410C' : '#555' }}
-          >
-            {l}
-          </button>
-        ))}
-      </div>
+    const tab = (id: 'discover' | 'outreach' | 'leads', label: React.ReactNode) => (
+      <button role="tab" aria-selected={leadsTab === id} onClick={() => setLeadsTab(id)}>{label}</button>
     );
 
-    if (leadsTab === 'find') {
-      return (
-        <div>
-          <h2 style={{ fontSize: 20, fontWeight: 700, color: '#1a1a1a', marginBottom: 4 }}>Lead Engine</h2>
-          <p style={{ fontSize: 13, color: '#888', marginBottom: 16 }}>Search an area, check the details, then reach out one by one</p>
-          {leadsTabs}
-          <ProspectFinder pin={ADMIN_PIN} onLeadConverted={fetchLeads} />
-        </div>
-      );
-    }
+    const visible = leads.filter(l => leadsFilter.icp === 'all' || l.icp_type === leadsFilter.icp);
 
     return (
-      <div>
-        <h2 style={{ fontSize: 20, fontWeight: 700, color: '#1a1a1a', marginBottom: 4 }}>Lead Engine</h2>
-        <p style={{ fontSize: 13, color: '#888', marginBottom: 16 }}>Manage and follow up with parent &amp; kiosk leads</p>
-        {leadsTabs}
+      <div className="pf" style={{ maxWidth: 760, margin: '0 auto', paddingBottom: 24 }}>
+        <style>{LEAD_ENGINE_CSS}</style>
 
-        {/* Stats row */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10, marginBottom: 20 }}>
-          {[
-            { label: 'Total Leads', value: total },
-            { label: 'New Today',   value: newToday, accent: '#F07828' },
-            { label: 'In Pipeline', value: contacted },
-            { label: 'Converted',   value: converted, accent: '#7DC243' },
-            { label: 'Parents',     value: parentLeads },
-            { label: 'Kiosks',      value: kioskLeads, accent: '#F07828' },
-          ].map(stat => (
-            <div key={stat.label} style={{ background: '#fff', border: '1px solid #EEE9E0', borderRadius: 10, padding: '12px 14px' }}>
-              <div style={{ fontSize: 22, fontWeight: 700, color: stat.accent || '#1a1a1a' }}>{stat.value}</div>
-              <div style={{ fontSize: 11, color: '#888', marginTop: 2 }}>{stat.label}</div>
+        <div className="pf-row" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
+          <div>
+            <h2 className="pf-h2">Lead Engine</h2>
+            <div className="pf-sub">
+              {leadsTab === 'discover' && 'Find kids\' shops near you'}
+              {leadsTab === 'outreach' && 'Reach out one by one'}
+              {leadsTab === 'leads' && `${leads.length} ${leads.length === 1 ? 'lead' : 'leads'} in your pipeline`}
             </div>
-          ))}
-        </div>
-
-        {/* Toolbar */}
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
-          <select
-            value={leadsFilter.status}
-            onChange={e => setLeadsFilter(f => ({ ...f, status: e.target.value }))}
-            style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid #EEE9E0', fontSize: 13 }}
-          >
-            <option value="all">All Statuses</option>
-            <option value="new">New</option>
-            <option value="contacted">Contacted</option>
-            <option value="follow_up_1">Follow-up 1</option>
-            <option value="follow_up_2">Follow-up 2</option>
-            <option value="converted">Converted</option>
-            <option value="dead">Archived</option>
-          </select>
-          <select
-            value={leadsFilter.icp}
-            onChange={e => setLeadsFilter(f => ({ ...f, icp: e.target.value }))}
-            style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid #EEE9E0', fontSize: 13 }}
-          >
-            <option value="all">All ICPs</option>
-            <option value="parent">Parents</option>
-            <option value="kiosk">Kiosk Owners</option>
-          </select>
-          <button onClick={fetchLeads} style={{ padding: '7px 14px', borderRadius: 8, border: '1px solid #EEE9E0', background: '#fff', fontSize: 13, cursor: 'pointer' }}>↻ Refresh</button>
-          <button
-            onClick={() => setLeadFormOpen(o => !o)}
-            style={{ marginLeft: 'auto', padding: '8px 16px', borderRadius: 8, background: '#F07828', color: '#fff', border: 'none', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}
-          >
-            + Add Lead
-          </button>
-        </div>
-
-        {/* Flash message */}
-        {leadMsg && (
-          <div style={{ padding: '10px 14px', borderRadius: 8, background: leadMsg.startsWith('✓') ? '#ECFDF5' : '#FEF2F2', color: leadMsg.startsWith('✓') ? '#065F46' : '#B91C1C', marginBottom: 14, fontSize: 13 }}>
-            {leadMsg}
           </div>
-        )}
+          {leadsTab === 'leads' && (
+            <button className="pf-btn primary" style={{ width: 48, padding: 0 }} aria-label="Add lead" onClick={() => setLeadFormOpen(true)}>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+          )}
+        </div>
 
-        {/* Add Lead form */}
-        {leadFormOpen && (
-          <div style={{ background: '#fff', border: '1px solid #EEE9E0', borderRadius: 12, padding: 20, marginBottom: 20 }}>
-            <h3 style={{ fontSize: 15, fontWeight: 600, marginBottom: 16, color: '#1a1a1a' }}>Add New Lead</h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+        <div className="pf-seg row" style={{ gridTemplateColumns: 'repeat(3, 1fr)', marginBottom: 16 }} role="tablist">
+          {tab('discover', 'Discover')}
+          {tab('outreach', <>Outreach {outreachCount > 0 && <span className="pf-badge">{outreachCount}</span>}</>)}
+          {tab('leads', 'My Leads')}
+        </div>
+
+        <ProspectFinder
+          pin={ADMIN_PIN}
+          view={leadsTab === 'outreach' ? 'outreach' : 'discover'}
+          hidden={leadsTab === 'leads'}
+          onNavigate={v => setLeadsTab(v)}
+          onLeadConverted={fetchLeads}
+          onActiveCount={setOutreachCount}
+        />
+
+        {leadsTab === 'leads' && (
+          <div className="pf-stack" style={{ gap: 14 }}>
+            <div className="pf-card" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', padding: '14px 4px', textAlign: 'center' }}>
               {[
-                { label: 'Full Name *', key: 'name', type: 'text', placeholder: 'Jane Mwangi' },
-                { label: 'Phone', key: 'phone', type: 'tel', placeholder: '0712345678' },
-                { label: 'Email', key: 'email', type: 'email', placeholder: 'jane@email.com' },
-                { label: 'Location / Market', key: 'location', type: 'text', placeholder: 'Gikomba, Westlands...' },
-              ].map(f => (
-                <div key={f.key}>
-                  <label style={{ display: 'block', fontSize: 12, color: '#666', marginBottom: 4 }}>{f.label}</label>
-                  <input
-                    type={f.type}
-                    placeholder={f.placeholder}
-                    value={(leadForm as Record<string,string>)[f.key] || ''}
-                    onChange={e => setLeadForm(prev => ({ ...prev, [f.key]: e.target.value }))}
-                    style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #EEE9E0', fontSize: 13, boxSizing: 'border-box' }}
-                  />
+                { n: leads.length, l: 'Total' },
+                { n: inPipe, l: 'In pipeline' },
+                { n: dueCount, l: 'Due now', hot: dueCount > 0 },
+                { n: won, l: 'Converted', ok: true },
+              ].map(x => (
+                <div key={x.l}>
+                  <div style={{ fontSize: 24, fontWeight: 700, color: x.hot ? '#F07828' : x.ok && x.n ? '#2F8F3E' : '#1A1310' }}>{x.n}</div>
+                  <div style={{ fontSize: 12, color: '#8B7355' }}>{x.l}</div>
                 </div>
               ))}
-              <div>
-                <label style={{ display: 'block', fontSize: 12, color: '#666', marginBottom: 4 }}>ICP Type *</label>
-                <select
-                  value={leadForm.icp_type}
-                  onChange={e => setLeadForm(prev => ({ ...prev, icp_type: e.target.value as 'parent'|'kiosk' }))}
-                  style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #EEE9E0', fontSize: 13 }}
-                >
-                  <option value="parent">Parent (C2C)</option>
-                  <option value="kiosk">Kiosk Owner (B2B)</option>
-                </select>
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: 12, color: '#666', marginBottom: 4 }}>Source</label>
-                <select
-                  value={leadForm.source}
-                  onChange={e => setLeadForm(prev => ({ ...prev, source: e.target.value }))}
-                  style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #EEE9E0', fontSize: 13 }}
-                >
-                  {Object.entries(sourceLabels).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-              </div>
             </div>
-            <div style={{ marginTop: 12 }}>
-              <label style={{ display: 'block', fontSize: 12, color: '#666', marginBottom: 4 }}>Notes</label>
-              <textarea
-                value={leadForm.notes}
-                onChange={e => setLeadForm(prev => ({ ...prev, notes: e.target.value }))}
-                placeholder="Items they sell, area, anything relevant..."
-                rows={2}
-                style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid #EEE9E0', fontSize: 13, resize: 'vertical', boxSizing: 'border-box' }}
-              />
+
+            <div className="pf-scroll" style={{ margin: '0 0 -2px', padding: '2px 0' }}>
+              {statusFilters.map(([v, l]) => (
+                <button key={v} className="pf-chip" aria-pressed={leadsFilter.status === v} onClick={() => setLeadsFilter(f => ({ ...f, status: v }))}>{l}</button>
+              ))}
             </div>
-            <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
-              <button onClick={saveLead} disabled={leadSaving} style={{ padding: '9px 20px', borderRadius: 8, background: '#F07828', color: '#fff', border: 'none', fontWeight: 600, fontSize: 13, cursor: 'pointer', opacity: leadSaving ? 0.6 : 1 }}>
-                {leadSaving ? 'Saving...' : 'Add Lead'}
-              </button>
-              <button onClick={() => { setLeadFormOpen(false); setLeadForm(BLANK_LEAD); }} style={{ padding: '9px 16px', borderRadius: 8, border: '1px solid #EEE9E0', background: '#fff', fontSize: 13, cursor: 'pointer' }}>
-                Cancel
-              </button>
+            <div className="pf-seg row" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+              {([['all', 'Everyone'], ['parent', 'Parents'], ['kiosk', 'Shops']] as const).map(([v, l]) => (
+                <button key={v} aria-selected={leadsFilter.icp === v} style={{ minHeight: 34 }} onClick={() => setLeadsFilter(f => ({ ...f, icp: v }))}>{l}</button>
+              ))}
             </div>
-          </div>
-        )}
 
-        {/* Leads list */}
-        {leadsLoading ? (
-          <div style={{ textAlign: 'center', color: '#888', padding: 40 }}>Loading leads...</div>
-        ) : leads.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: 48, color: '#888' }}>
-            <div style={{ fontSize: 36, marginBottom: 10 }}>📋</div>
-            <div style={{ fontWeight: 600, marginBottom: 6 }}>No leads yet</div>
-            <div style={{ fontSize: 13 }}>Add your first lead from ground prospecting, referrals, or Google Ads</div>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {leads.map(lead => {
-              const sc    = statusColors[lead.status] || statusColors.new;
-              const isWaLoading    = leadActionLoading === lead.id + '_wa';
-              const isEmailLoading = leadActionLoading === lead.id + '_email';
-              const dueNow = lead.next_follow_up_at && new Date(lead.next_follow_up_at) <= new Date();
-
-              return (
-                <div key={lead.id} style={{ background: '#fff', border: `1px solid ${dueNow ? '#F07828' : '#EEE9E0'}`, borderRadius: 12, padding: '14px 16px', borderLeft: `4px solid ${lead.icp_type === 'kiosk' ? '#F07828' : '#7DC243'}` }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8 }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <span style={{ fontWeight: 600, fontSize: 14, color: '#1a1a1a' }}>{lead.name}</span>
-                        <span style={{ padding: '2px 8px', borderRadius: 20, fontSize: 11, fontWeight: 600, background: lead.icp_type === 'kiosk' ? '#FFF7ED' : '#F0FDF4', color: lead.icp_type === 'kiosk' ? '#C2410C' : '#15803D' }}>
-                          {lead.icp_type === 'kiosk' ? 'Kiosk' : 'Parent'}
-                        </span>
-                        <span style={{ padding: '2px 8px', borderRadius: 20, fontSize: 11, fontWeight: 600, background: sc.bg, color: sc.fg }}>{sc.label}</span>
-                        {dueNow && <span style={{ padding: '2px 8px', borderRadius: 20, fontSize: 11, fontWeight: 600, background: '#FEF2F2', color: '#B91C1C' }}>⚡ Follow-up due</span>}
-                      </div>
-                      <div style={{ display: 'flex', gap: 12, marginTop: 6, flexWrap: 'wrap' }}>
-                        {lead.phone && <span style={{ fontSize: 12, color: '#666' }}>📱 {lead.phone}</span>}
-                        {lead.email && <span style={{ fontSize: 12, color: '#666' }}>✉ {lead.email}</span>}
-                        {lead.location && <span style={{ fontSize: 12, color: '#666' }}>📍 {lead.location}</span>}
-                        <span style={{ fontSize: 12, color: '#aaa' }}>{sourceLabels[lead.source] || lead.source} · {lead.follow_up_count} contact{lead.follow_up_count !== 1 ? 's' : ''}</span>
-                      </div>
-                      {lead.notes && <div style={{ fontSize: 12, color: '#666', marginTop: 6, fontStyle: 'italic' }}>{lead.notes.length > 100 ? lead.notes.slice(0, 100) + '…' : lead.notes}</div>}
-                    </div>
-
-                    {/* Actions */}
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                      {lead.phone && lead.status !== 'converted' && lead.status !== 'dead' && lead.follow_up_count < 3 && (
-                        <button
-                          onClick={() => sendWA(lead.id)}
-                          disabled={!!leadActionLoading}
-                          style={{ padding: '6px 12px', borderRadius: 8, background: '#25D366', color: '#fff', border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer', opacity: isWaLoading ? 0.6 : 1 }}
-                        >
-                          {isWaLoading ? '...' : '💬 WA'}
-                        </button>
-                      )}
-                      {lead.email && lead.status !== 'converted' && lead.status !== 'dead' && lead.follow_up_count < 3 && (
-                        <button
-                          onClick={() => sendEmail(lead.id)}
-                          disabled={!!leadActionLoading}
-                          style={{ padding: '6px 12px', borderRadius: 8, background: '#1a73e8', color: '#fff', border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer', opacity: isEmailLoading ? 0.6 : 1 }}
-                        >
-                          {isEmailLoading ? '...' : '📧 Email'}
-                        </button>
-                      )}
-                      {lead.status !== 'converted' && (
-                        <button
-                          onClick={() => markStatus(lead.id, 'converted')}
-                          disabled={!!leadActionLoading}
-                          style={{ padding: '6px 12px', borderRadius: 8, background: '#7DC243', color: '#fff', border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
-                        >
-                          ✓ Converted
-                        </button>
-                      )}
-                      {lead.status !== 'dead' && (
-                        <button
-                          onClick={() => markStatus(lead.id, 'dead')}
-                          disabled={!!leadActionLoading}
-                          style={{ padding: '6px 10px', borderRadius: 8, background: '#F9FAFB', color: '#6B7280', border: '1px solid #E5E7EB', fontSize: 12, cursor: 'pointer' }}
-                        >
-                          Archive
-                        </button>
-                      )}
-                    </div>
-                  </div>
+            {leadsLoading ? (
+              <div className="pf-stack"><div className="pf-skel" /><div className="pf-skel" /></div>
+            ) : visible.length === 0 ? (
+              <div className="pf-card pf-empty">
+                <div className="big"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM22 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8"/></svg></div>
+                <div className="pf-title">No leads here yet</div>
+                <p className="pf-sub" style={{ margin: '4px 0 14px' }}>Find businesses in Discover, or add someone you met in person.</p>
+                <div className="pf-row" style={{ justifyContent: 'center' }}>
+                  <button className="pf-btn primary sm" onClick={() => setLeadsTab('discover')}>Find businesses</button>
+                  <button className="pf-btn ghost sm" onClick={() => setLeadFormOpen(true)}>Add a lead</button>
                 </div>
-              );
-            })}
+              </div>
+            ) : (
+              <div className="pf-grid">
+                {visible.map(lead => {
+                  const sp   = statusPill[lead.status] || statusPill.new;
+                  const due  = isOpen(lead) && lead.next_follow_up_at && new Date(lead.next_follow_up_at) <= new Date();
+                  const canSend = isOpen(lead) && lead.follow_up_count < 3;
+                  return (
+                    <div key={lead.id} className="pf-card" style={{ borderLeft: `4px solid ${lead.icp_type === 'kiosk' ? '#F07828' : '#7DC243'}` }}>
+                      <div className="pf-row" style={{ alignItems: 'flex-start' }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div className="pf-name">{lead.name}</div>
+                          <div className="pf-meta">{[lead.phone, lead.location].filter(Boolean).join(' · ') || lead.email || 'No contact details'}</div>
+                        </div>
+                        <button className="pf-icon-btn plain" aria-label="More actions" onClick={() => setLeadMenu(lead)}>
+                          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>
+                        </button>
+                      </div>
+                      <div className="pf-row" style={{ gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
+                        <span className={`pf-pill ${sp.cls}`}>{sp.label}</span>
+                        <span className="pf-pill mute">{lead.icp_type === 'kiosk' ? 'Shop' : 'Parent'}</span>
+                        {due && <span className="pf-pill bad">Follow-up due</span>}
+                        <span className="pf-sub" style={{ fontSize: 12 }}>{sourceLabels[lead.source] || lead.source} · {lead.follow_up_count} {lead.follow_up_count === 1 ? 'contact' : 'contacts'}</span>
+                      </div>
+                      {lead.notes && <div className="pf-sub" style={{ marginTop: 8, fontStyle: 'italic' }}>“{lead.notes.length > 90 ? lead.notes.slice(0, 90) + '…' : lead.notes}”</div>}
+                      {canSend && (lead.phone || lead.email) && (
+                        <div className="pf-row" style={{ marginTop: 12 }}>
+                          {lead.phone && <button className="pf-btn wa sm" style={{ flex: 1 }} disabled={!!leadActionLoading} onClick={() => sendWA(lead.id)}>{leadActionLoading === lead.id + '_wa' ? 'Sending…' : 'Send WhatsApp'}</button>}
+                          {lead.email && <button className="pf-btn ghost sm" style={{ flex: 1 }} disabled={!!leadActionLoading} onClick={() => sendEmail(lead.id)}>{leadActionLoading === lead.id + '_email' ? 'Sending…' : 'Send email'}</button>}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
+
+        {/* Lead actions */}
+        {leadMenu && (
+          <SheetShell onClose={() => setLeadMenu(null)}>
+            <h3>{leadMenu.name}</h3>
+            <div className="pf-sub">{leadMenu.phone || leadMenu.email || 'No contact details'}</div>
+            <div className="pf-menu">
+              {leadMenu.status !== 'converted' && <button onClick={() => markStatus(leadMenu.id, 'converted')}>Mark as converted<small>They joined MyTinyverse</small></button>}
+              {leadMenu.status !== 'dead' && <button onClick={() => markStatus(leadMenu.id, 'dead')}>Archive<small>Stop follow-ups</small></button>}
+              {(leadMenu.status === 'dead' || leadMenu.status === 'converted') && <button onClick={() => markStatus(leadMenu.id, 'new')}>Reopen as new<small>Back into the pipeline</small></button>}
+            </div>
+          </SheetShell>
+        )}
+
+        {/* Add lead */}
+        {leadFormOpen && (
+          <SheetShell onClose={() => setLeadFormOpen(false)}>
+            <h3>Add a lead</h3>
+            <div className="pf-sub">Someone you met in person, a referral, or a group member.</div>
+            <div className="pf-stack" style={{ gap: 12, marginTop: 14 }}>
+              <div className="pf-seg row" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                <button aria-selected={leadForm.icp_type === 'parent'} onClick={() => setLeadForm(p => ({ ...p, icp_type: 'parent' }))}>Parent</button>
+                <button aria-selected={leadForm.icp_type === 'kiosk'} onClick={() => setLeadForm(p => ({ ...p, icp_type: 'kiosk' }))}>Shop owner</button>
+              </div>
+              {([
+                ['name', 'Name', 'text', 'Jane Mwangi'],
+                ['phone', 'Phone', 'tel', '0712 345 678'],
+                ['email', 'Email (optional)', 'email', 'jane@email.com'],
+                ['location', 'Area or market', 'text', 'Gikomba, Westlands'],
+              ] as const).map(([k, l, t, ph]) => (
+                <label key={k} className="pf-field" style={{ height: 'auto', minHeight: 50, padding: '6px 14px', flexDirection: 'column', alignItems: 'stretch', gap: 0 }}>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: '#8B7355', paddingTop: 4 }}>{l}</span>
+                  <input type={t} placeholder={ph} value={(leadForm as Record<string, string>)[k] || ''} onChange={e => setLeadForm(p => ({ ...p, [k]: e.target.value }))} style={{ height: 28 }} />
+                </label>
+              ))}
+              <select value={leadForm.source} onChange={e => setLeadForm(p => ({ ...p, source: e.target.value }))} className="pf-text" style={{ height: 50, padding: '0 12px' }}>
+                {Object.entries(sourceLabels).map(([v, l]) => <option key={v} value={v}>Source: {l}</option>)}
+              </select>
+              <textarea className="pf-text" rows={2} placeholder="Notes (what they sell, anything useful)" value={leadForm.notes} onChange={e => setLeadForm(p => ({ ...p, notes: e.target.value }))} />
+              <button className="pf-btn primary block" disabled={leadSaving} onClick={saveLead}>{leadSaving ? 'Saving…' : 'Add lead'}</button>
+            </div>
+          </SheetShell>
+        )}
+
+        {leadMsg && <div className="pf-toast" role="status">{leadMsg}</div>}
       </div>
     );
   }

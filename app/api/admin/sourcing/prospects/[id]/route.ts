@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase-server';
 import { checkAdminPin } from '@/lib/admin-auth';
 import { getClientIp } from '@/lib/rate-limit';
+import { sourcingDbError } from '@/lib/sourcing/errors';
 
 const STATUSES = ['shortlisted', 'contacted', 'replied', 'skipped', 'do_not_contact'] as const;
 
@@ -38,7 +39,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     .select()
     .maybeSingle();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return sourcingDbError(error);
   if (!data) return NextResponse.json({ error: 'Prospect not found, converted, or opted out' }, { status: 404 });
   return NextResponse.json({ prospect: data });
 }

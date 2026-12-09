@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase-server';
 import { checkAdminPin } from '@/lib/admin-auth';
 import { getClientIp } from '@/lib/rate-limit';
+import { sourcingDbError } from '@/lib/sourcing/errors';
 
 // ── POST /api/admin/sourcing/prospects/[id]/convert ──────────────────────────
 // Promotes a prospect to a Lead (kiosk ICP) so the follow-up cron can work it.
@@ -47,7 +48,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return sourcingDbError(error);
 
   await supabase
     .from('lead_prospects')

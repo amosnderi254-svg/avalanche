@@ -5,6 +5,7 @@ import { checkAdminPin } from '@/lib/admin-auth';
 import { getClientIp } from '@/lib/rate-limit';
 import { checkPhone } from '@/lib/sourcing/phone';
 import { loadKnownSets, relate } from '@/lib/sourcing/dedupe';
+import { sourcingDbError } from '@/lib/sourcing/errors';
 
 // ── GET /api/admin/sourcing/prospects?status= ────────────────────────────────
 export async function GET(req: NextRequest) {
@@ -18,7 +19,7 @@ export async function GET(req: NextRequest) {
   if (status && status !== 'all') q = q.eq('status', status);
 
   const { data, error } = await q;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return sourcingDbError(error);
   return NextResponse.json({ prospects: data ?? [] });
 }
 
@@ -72,7 +73,7 @@ export async function POST(req: NextRequest) {
   if (error) {
     // 23505 = unique violation on place_id (race with another click)
     if (error.code === '23505') return NextResponse.json({ error: 'Already shortlisted' }, { status: 409 });
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return sourcingDbError(error);
   }
   return NextResponse.json({ prospect: data }, { status: 201 });
 }

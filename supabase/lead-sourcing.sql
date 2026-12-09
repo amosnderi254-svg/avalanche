@@ -1,28 +1,44 @@
--- ============================================================================
--- Lead Sourcing Engine migration (run once in the Supabase SQL editor).
--- Safe to re-run: everything is IF NOT EXISTS / idempotent.
---
--- Design notes
---  * lead_prospects is deliberately SEPARATE from leads. The daily
---    lead-followups cron (Twilio WhatsApp / email) only reads leads, so a
---    sourced prospect is never auto-messaged. A prospect becomes a lead only
---    after the business has replied and agreed to hear more (convert step).
---  * Search results are NOT stored. A row is written only when the admin
---    chooses to shortlist a result. Google allows long-term storage of the
---    place_id only; name/phone/address stored here are the admin's own
---    working record of a business they decided to contact.
---  * status 'do_not_contact' is the suppression list. Search results flag
---    any phone or place_id that is on it, and the UI hides outreach for them.
--- ============================================================================
+-- MyTinyverse Lead Engine: one-time setup (safe to re-run)
 
+-- 1. Leads base table (does nothing if you already have it)
+do $$ begin
+  create type lead_status as enum ('new','contacted','follow_up_1','follow_up_2','converted','dead');
+exception when duplicate_object then null; end $$;
+do $$ begin
+  create type lead_icp as enum ('parent','kiosk');
+exception when duplicate_object then null; end $$;
+
+create table if not exists leads (
+  id                 uuid primary key default gen_random_uuid(),
+  name               text not null,
+  phone              text,
+  email              text,
+  icp_type           lead_icp not null,
+  source             text not null default 'other',
+  status             lead_status not null default 'new',
+  notes              text,
+  location           text,
+  follow_up_count    integer not null default 0,
+  next_follow_up_at  timestamptz,
+  last_contacted_at  timestamptz,
+  converted_at       timestamptz,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now()
+);
+create index if not exists leads_status_idx    on leads (status);
+create index if not exists leads_follow_up_idx on leads (next_follow_up_at);
+alter table leads enable row level security;
+
+-- 2. Prospects: businesses you shortlisted. Separate from leads so the
+--    follow-up cron never auto-messages someone who has not replied.
 create table if not exists lead_prospects (
   id              uuid primary key default gen_random_uuid(),
-  place_id        text unique,                 -- Google place id (null for manual entries)
+  place_id        text unique,
   name            text not null,
   address         text,
-  area            text,                        -- the area searched, e.g. "Kilimani, Nairobi"
-  phone_e164      text,                        -- 2547XXXXXXXX / 2541XXXXXXXX when a valid mobile
-  phone_raw       text,                        -- as returned by the source
+  area            text,
+  phone_e164      text,
+  phone_raw       text,
   phone_type      text check (phone_type in ('mobile','landline','unknown')),
   website         text,
   maps_url        text,
@@ -36,20 +52,20 @@ create table if not exists lead_prospects (
   status          text not null default 'shortlisted'
                   check (status in ('shortlisted','contacted','replied','skipped','converted','do_not_contact')),
   notes           text,
-  lead_id         uuid,                        -- set when converted
+  lead_id         uuid,
   contacted_at    timestamptz,
   replied_at      timestamptz,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now()
 );
-
 create index if not exists lead_prospects_status_idx on lead_prospects (status);
 create index if not exists lead_prospects_phone_idx  on lead_prospects (phone_e164);
 create index if not exists lead_prospects_score_idx  on lead_prospects (fit_score desc);
-
--- Server-only table: service role bypasses RLS, no public policies.
 alter table lead_prospects enable row level security;
 
--- Link a converted lead back to where it came from, and record consent.
+-- 3. Link converted leads back to their source and record consent
 alter table leads add column if not exists place_id     text;
 alter table leads add column if not exists consent_note text;
+
+-- 4. Make the API see the new tables immediately
+notify pgrst, 'reload schema';
