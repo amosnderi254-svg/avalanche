@@ -38,7 +38,7 @@ export default function Footer() {
               MyTinyverse
             </div>
             <p style={{ font: '400 13px/1.7 Outfit,sans-serif', color: NAV.tagline, margin: '0 0 18px', maxWidth: 220 }}>
-              Nairobi&apos;s trusted marketplace for gently used kids gear — bikes, strollers, toys and more.
+              Nairobi&apos;s trusted marketplace for gently used kids gear - bikes, strollers, toys and more.
             </p>
             <a
               href="https://wa.me/254790784084?text=Hello%20MyTinyverse%2C%20I%20have%20a%20question."

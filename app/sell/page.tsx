@@ -299,6 +299,13 @@ export default function SellPage() {
   const [stkSent, setStkSent]     = useState(false);
   const [stkLoading, setStkLoading] = useState(false);
   const [stkErr, setStkErr]       = useState('');
+  // Live STK payment tracking: idle -> waiting -> paid | failed | timeout
+  const [checkoutId, setCheckoutId]   = useState('');
+  const [payState, setPayState]       = useState<'idle' | 'waiting' | 'paid' | 'failed' | 'timeout'>('idle');
+  const [payMsg, setPayMsg]           = useState('');
+  const [paidReceipt, setPaidReceipt] = useState('');
+  const [paidFee, setPaidFee]         = useState(0);
+  const [manualOpen, setManualOpen]   = useState(false);
   const [submitErr, setSubmitErr] = useState('');
   const [returningSellerLoaded, setReturningSellerLoaded] = useState(false);
   const [shopLocked, setShopLocked] = useState(false); // true if seller details come from shop profile
@@ -446,12 +453,14 @@ export default function SellPage() {
   /* ── Validation ── */
   const detailsValid = title.trim().length >= 3 && category && condition && price !== '';
   const sellerValid  = sellerName.trim().length >= 2 && sellerPhone.trim().length >= 9 && area;
-  const paymentValid = isFree || (mpesaCode.trim().length >= 6);
+  const stkPaid      = payState === 'paid';
+  const paymentValid = isFree || stkPaid || (mpesaCode.trim().length >= 6);
 
   /* ── STK Push ── */
   async function sendStkPush() {
     setStkLoading(true);
     setStkErr('');
+    setPayMsg('');
     const phone = payPhone.trim() || sellerPhone.trim();
     try {
       const res = await fetch('/api/mpesa/stk-push', {
@@ -462,6 +471,14 @@ export default function SellPage() {
       const data = await res.json();
       if (data.success) {
         setStkSent(true);
+        if (data.tracked && data.checkout_request_id) {
+          setCheckoutId(data.checkout_request_id);
+          setPaidFee(fee);
+          setPayState('waiting');
+        } else {
+          // Prompt sent but cannot be tracked: seller enters the SMS code by hand
+          setManualOpen(true);
+        }
       } else {
         setStkErr(data.error || 'Could not send payment prompt. Please try again.');
       }
@@ -470,6 +487,46 @@ export default function SellPage() {
     }
     setStkLoading(false);
   }
+
+  // Poll payment status every 3s while waiting, give up after 2 minutes
+  useEffect(() => {
+    if (payState !== 'waiting' || !checkoutId) return;
+    const started = Date.now();
+    let stopped = false;
+
+    async function check() {
+      try {
+        const res = await fetch(`/api/mpesa/status?id=${encodeURIComponent(checkoutId)}`, { cache: 'no-store' });
+        if (stopped) return;
+        const d = await res.json();
+        if (d.status === 'paid') {
+          setPaidReceipt(d.receipt || '');
+          setPayState('paid');
+        } else if (d.status === 'failed' || d.status === 'cancelled') {
+          setPayMsg(d.message || 'Payment was not completed. Please try again.');
+          setStkSent(false);
+          setPayState('failed');
+        } else if (Date.now() - started > 120_000) {
+          setStkSent(false);
+          setPayState('timeout');
+        }
+      } catch { /* transient network error: keep polling */ }
+    }
+
+    const timer = setInterval(check, 3000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [payState, checkoutId]);
+
+  // If the listing price moves to a different fee tier after paying, the payment no longer matches
+  useEffect(() => {
+    if (payState !== 'idle' && paidFee && fee !== paidFee) {
+      setPayState('idle');
+      setCheckoutId('');
+      setStkSent(false);
+      setPaidReceipt('');
+      setPayMsg('');
+    }
+  }, [fee, paidFee, payState]);
 
   /* ── Submit listing ── */
   async function submitListing() {
@@ -505,7 +562,9 @@ export default function SellPage() {
         status: 'pending',
         fee_tier: tier,
         fee_amount: fee,
-        mpesa_code: isFree ? null : mpesaCode.trim().toUpperCase(),
+        mpesa_code: isFree ? null : (stkPaid ? (paidReceipt || null) : mpesaCode.trim().toUpperCase()),
+        // Verified STK payment: server checks it against our payments table
+        checkout_request_id: !isFree && stkPaid ? checkoutId : undefined,
       };
 
       const res = await fetch('/api/listings', {
@@ -1069,8 +1128,41 @@ export default function SellPage() {
                 </div>
 
                 <div style={{ padding: '20px' }}>
-                  {!stkSent ? (
+                  {payState === 'paid' ? (
+                    <div style={{ background: '#edf7e2', borderRadius: 'var(--r-md)', padding: '14px 16px', display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }}>
+                        <polyline points="20 6 9 17 4 12"/>
+                      </svg>
+                      <div>
+                        <div style={{ font: '700 14px Outfit,sans-serif', color: 'var(--text-1)', marginBottom: 2 }}>
+                          Payment received: KES {fee}
+                        </div>
+                        <div style={{ font: '400 12px Outfit,sans-serif', color: 'var(--text-2)' }}>
+                          {paidReceipt ? `M-Pesa receipt ${paidReceipt}. ` : ''}You can publish your listing now.
+                        </div>
+                      </div>
+                    </div>
+                  ) : payState === 'waiting' ? (
+                    <div style={{ background: '#fff8f0', border: '1px solid #fbd9b8', borderRadius: 'var(--r-md)', padding: '14px 16px', display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+                      <span className="spinner" style={{ width: 20, height: 20, borderWidth: 2, flexShrink: 0, marginTop: 1 }} />
+                      <div>
+                        <div style={{ font: '700 14px Outfit,sans-serif', color: 'var(--text-1)', marginBottom: 2 }}>
+                          Check your phone ({payPhone.trim() || sellerPhone.trim()})
+                        </div>
+                        <div style={{ font: '400 12px Outfit,sans-serif', color: 'var(--text-2)' }}>
+                          Enter your M-Pesa PIN to pay KES {fee}. This page updates automatically once the payment is confirmed.
+                        </div>
+                      </div>
+                    </div>
+                  ) : !stkSent ? (
                     <>
+                      {(payState === 'failed' || payState === 'timeout') && (
+                        <div style={{ background: '#fff0ee', border: '1px solid #f9c5be', borderRadius: 'var(--r-md)', padding: '10px 14px', marginBottom: 14, font: '400 13px Outfit,sans-serif', color: '#c62828' }}>
+                          {payState === 'timeout'
+                            ? 'We did not receive a confirmation. If you were charged, enter your M-Pesa code below, otherwise send the prompt again.'
+                            : payMsg}
+                        </div>
+                      )}
                       <label style={{ display: 'block', font: '600 13px Outfit,sans-serif', color: 'var(--text-2)', marginBottom: 6 }}>
                         M-Pesa phone number
                       </label>
@@ -1114,30 +1206,34 @@ export default function SellPage() {
                     </div>
                   )}
 
-                  {/* M-Pesa confirmation code */}
-                  <div style={{ marginTop: stkSent ? 0 : 16 }}>
-                    <label style={{ display: 'block', font: '600 13px Outfit,sans-serif', color: 'var(--text-2)', marginBottom: 6 }}>
-                      M-Pesa confirmation code *
-                    </label>
-                    <input
-                      type="text"
-                      value={mpesaCode}
-                      onChange={e => setMpesaCode(e.target.value.toUpperCase())}
-                      placeholder="e.g. QKL1AB23CD"
-                      maxLength={12}
-                      style={{ width: '100%', boxSizing: 'border-box', height: 48, border: '1.5px solid var(--border)', borderRadius: 'var(--r-md)', padding: '0 14px', font: '500 16px Outfit,monospace', letterSpacing: '.05em', color: 'var(--text-1)', background: '#fff', outline: 'none' }}
-                    />
-                    <p style={{ font: '400 11px Outfit,sans-serif', color: 'var(--text-3)', margin: '5px 0 0' }}>
-                      Found in the SMS you received after paying. Looks like QKL1AB23CD.
-                    </p>
-                  </div>
-
-                  {!stkSent && (
-                    <div style={{ marginTop: 16, padding: '10px 14px', background: '#f9fafb', borderRadius: 'var(--r-sm)', border: '1px solid var(--border)' }}>
-                      <p style={{ font: '400 12px Outfit,sans-serif', color: 'var(--text-3)', margin: 0 }}>
-                        Already paid? Enter the M-Pesa code above and publish directly.
-                      </p>
-                    </div>
+                  {/* Manual M-Pesa code: fallback when the prompt fails, cannot be tracked, or the seller already paid */}
+                  {payState !== 'paid' && payState !== 'waiting' && (
+                    (manualOpen || payState === 'failed' || payState === 'timeout') ? (
+                      <div style={{ marginTop: 16 }}>
+                        <label style={{ display: 'block', font: '600 13px Outfit,sans-serif', color: 'var(--text-2)', marginBottom: 6 }}>
+                          M-Pesa confirmation code *
+                        </label>
+                        <input
+                          type="text"
+                          value={mpesaCode}
+                          onChange={e => setMpesaCode(e.target.value.toUpperCase())}
+                          placeholder="e.g. QKL1AB23CD"
+                          maxLength={12}
+                          style={{ width: '100%', boxSizing: 'border-box', height: 48, border: '1.5px solid var(--border)', borderRadius: 'var(--r-md)', padding: '0 14px', font: '500 16px Outfit,monospace', letterSpacing: '.05em', color: 'var(--text-1)', background: '#fff', outline: 'none' }}
+                        />
+                        <p style={{ font: '400 11px Outfit,sans-serif', color: 'var(--text-3)', margin: '5px 0 0' }}>
+                          Pay KES {fee} to Till 5002337, then enter the code from the M-Pesa SMS. Looks like QKL1AB23CD. We verify manual codes before your listing stays live.
+                        </p>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setManualOpen(true)}
+                        style={{ marginTop: 14, background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: '500 12px Outfit,sans-serif', color: 'var(--text-3)', textDecoration: 'underline' }}
+                      >
+                        Already paid, or the prompt did not arrive? Enter an M-Pesa code instead
+                      </button>
+                    )
                   )}
                 </div>
               </div>

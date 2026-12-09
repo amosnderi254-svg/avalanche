@@ -139,7 +139,7 @@ export async function POST(req: NextRequest) {
       title, price, category, condition, description, location,
       seller_name, seller_phone, seller_whatsapp, seller_email,
       images = [],
-      fee_tier, fee_amount, mpesa_code,
+      fee_tier, fee_amount, mpesa_code, checkout_request_id,
     } = body;
 
     // Auto-approve: listings go live immediately so sellers never wait.
@@ -162,6 +162,42 @@ export async function POST(req: NextRequest) {
     void fee_amount;
 
     const supabase = createServerClient();
+
+    // ── Payment check ────────────────────────────────────────────────────────
+    // Paid listings need EITHER a verified STK push payment (checkout_request_id) OR a
+    // manually typed M-Pesa code (admin verifies those by hand, as before).
+    let finalMpesaCode: string | null = mpesa_code ? String(mpesa_code).trim().toUpperCase() : null;
+    let claimedPaymentId: string | null = null;
+
+    if (serverFeeAmount > 0) {
+      if (checkout_request_id) {
+        // Atomically claim the payment so one STK payment can only publish one listing
+        const admin = createAdminClient();
+        const { data: claimed } = await admin
+          .from('mpesa_payments')
+          .update({ consumed_at: new Date().toISOString() })
+          .eq('checkout_request_id', String(checkout_request_id))
+          .eq('status', 'paid')
+          .is('consumed_at', null)
+          .gte('amount', serverFeeAmount)
+          .select('id, mpesa_receipt')
+          .maybeSingle();
+
+        if (!claimed) {
+          return NextResponse.json(
+            { error: 'We could not confirm your M-Pesa payment for this listing. If you were charged, enter your M-Pesa code instead.' },
+            { status: 402 }
+          );
+        }
+        claimedPaymentId = claimed.id;
+        finalMpesaCode = claimed.mpesa_receipt || 'STK-VERIFIED';
+      } else if (!finalMpesaCode || finalMpesaCode.length < 6) {
+        return NextResponse.json({ error: 'Payment is required to publish this listing.' }, { status: 402 });
+      }
+    } else {
+      finalMpesaCode = null;
+    }
+
     const { data, error } = await supabase
       .from('listings')
       .insert({
@@ -179,14 +215,24 @@ export async function POST(req: NextRequest) {
         status: 'live',
         fee_tier: serverFeeTier,       // server-calculated, not client value
         fee_amount: serverFeeAmount,   // server-calculated, not client value
-        mpesa_code: mpesa_code || null,
+        mpesa_code: finalMpesaCode,
         expires_at: expiresAt.toISOString(),
         // edit_token is set by DB default
       })
       .select()
       .single();
 
-    if (error) throw error;
+    if (error) {
+      // Listing failed: give the seller their paid-for slot back so they can retry
+      if (claimedPaymentId) {
+        await createAdminClient().from('mpesa_payments').update({ consumed_at: null }).eq('id', claimedPaymentId);
+      }
+      throw error;
+    }
+
+    if (claimedPaymentId) {
+      await createAdminClient().from('mpesa_payments').update({ listing_id: data.id }).eq('id', claimedPaymentId);
+    }
 
     // Auto-create seller profile using admin client (fire-and-forget -- non-blocking)
     void (async () => {
