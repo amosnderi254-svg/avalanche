@@ -424,6 +424,9 @@ export default function SellPage() {
   const priceNum = Number(price.replace(/,/g, '')) || 0;
   const { tier, fee } = getFeeTier(priceNum);
   const isFree = tier === 'donation';
+  // Logged-in shops pay a flat monthly plan, so no per-listing fee (the server re-checks the session)
+  const feeWaived = shopLocked && !isFree;
+  const noPayment = isFree || feeWaived;
 
   /* ── AI assist ── */
   async function runAiAssist() {
@@ -454,7 +457,7 @@ export default function SellPage() {
   const detailsValid = title.trim().length >= 3 && category && condition && price !== '';
   const sellerValid  = sellerName.trim().length >= 2 && sellerPhone.trim().length >= 9 && area;
   const stkPaid      = payState === 'paid';
-  const paymentValid = isFree || stkPaid || (mpesaCode.trim().length >= 6);
+  const paymentValid = noPayment || stkPaid || (mpesaCode.trim().length >= 6);
 
   /* ── STK Push ── */
   async function sendStkPush() {
@@ -562,9 +565,9 @@ export default function SellPage() {
         status: 'pending',
         fee_tier: tier,
         fee_amount: fee,
-        mpesa_code: isFree ? null : (stkPaid ? (paidReceipt || null) : mpesaCode.trim().toUpperCase()),
+        mpesa_code: noPayment ? null : (stkPaid ? (paidReceipt || null) : mpesaCode.trim().toUpperCase()),
         // Verified STK payment: server checks it against our payments table
-        checkout_request_id: !isFree && stkPaid ? checkoutId : undefined,
+        checkout_request_id: !noPayment && stkPaid ? checkoutId : undefined,
       };
 
       const res = await fetch('/api/listings', {
@@ -640,8 +643,8 @@ export default function SellPage() {
               <path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/>
             </svg>
             <span style={{ font: '400 13px Outfit,sans-serif', color: 'var(--text-2)' }}>
-              Listing fee: <strong style={{ color: 'var(--orange)' }}>{isFree ? 'FREE (donation item)' : `KES ${fee}`}</strong>
-              {!isFree && (
+              Listing fee: <strong style={{ color: 'var(--orange)' }}>{isFree ? 'FREE (donation item)' : feeWaived ? 'FREE (included in your shop plan)' : `KES ${fee}`}</strong>
+              {!noPayment && (
                 <span style={{ color: 'var(--text-3)', marginLeft: 4 }}>
                   - paid via M-Pesa at the last step
                 </span>
@@ -885,12 +888,12 @@ export default function SellPage() {
                 />
               </div>
               {price !== '' && (
-                <div style={{ marginTop: 8, padding: '8px 12px', background: isFree ? '#edf7e2' : '#fff4ec', borderRadius: 'var(--r-sm)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={isFree ? 'var(--green)' : 'var(--orange)'} strokeWidth="2" aria-hidden="true">
+                <div style={{ marginTop: 8, padding: '8px 12px', background: noPayment ? '#edf7e2' : '#fff4ec', borderRadius: 'var(--r-sm)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={noPayment ? 'var(--green)' : 'var(--orange)'} strokeWidth="2" aria-hidden="true">
                     <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
                   </svg>
-                  <span style={{ font: '400 12px Outfit,sans-serif', color: isFree ? 'var(--green)' : 'var(--orange)' }}>
-                    {isFree ? 'Donation - no listing fee' : `Listing fee: KES ${fee} (paid by M-Pesa)`}
+                  <span style={{ font: '400 12px Outfit,sans-serif', color: noPayment ? 'var(--green)' : 'var(--orange)' }}>
+                    {isFree ? 'Donation - no listing fee' : feeWaived ? 'No listing fee - included in your shop plan' : `Listing fee: KES ${fee} (paid by M-Pesa)`}
                   </span>
                 </div>
               )}
@@ -1101,7 +1104,7 @@ export default function SellPage() {
                 { label: 'Condition',   value: CONDITIONS.find(c => c.id === condition)?.label || condition },
                 { label: 'Price',       value: priceNum === 0 ? 'FREE (donation)' : `KES ${priceNum.toLocaleString()}` },
                 { label: 'Photos',      value: photos.length > 0 ? `${photos.length} photo${photos.length > 1 ? 's' : ''}` : 'None added' },
-                { label: 'Listing fee', value: isFree ? 'Free' : `KES ${fee}` },
+                { label: 'Listing fee', value: isFree ? 'Free' : feeWaived ? 'Free (shop plan)' : `KES ${fee}` },
               ].map(row => (
                 <div key={row.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
                   <span style={{ font: '400 13px Outfit,sans-serif', color: 'var(--text-3)', flexShrink: 0 }}>{row.label}</span>
@@ -1111,7 +1114,7 @@ export default function SellPage() {
             </div>
 
             {/* M-Pesa payment block — shown once seller info is complete */}
-            {!isFree && sellerValid && (
+            {!noPayment && sellerValid && (
               <div style={{ border: '1.5px solid var(--border)', borderRadius: 'var(--r-lg)', overflow: 'hidden' }}>
                 <div style={{ padding: '16px 20px', background: '#f9fafb', borderBottom: '1px solid var(--border)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1240,7 +1243,7 @@ export default function SellPage() {
             )}
 
             {/* Nudge: complete seller info to unlock payment */}
-            {!isFree && !sellerValid && (
+            {!noPayment && !sellerValid && (
               <div style={{ padding: '12px 16px', background: '#f9fafb', border: '1.5px dashed var(--border)', borderRadius: 'var(--r-md)' }}>
                 <p style={{ font: '400 13px Outfit,sans-serif', color: 'var(--text-3)', margin: 0 }}>
                   Complete your details above to unlock M-Pesa payment.
@@ -1274,7 +1277,7 @@ export default function SellPage() {
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: 8 }} aria-hidden="true">
                   <polyline points="20 6 9 17 4 12"/>
                 </svg>
-                {isFree ? 'Publish my listing' : 'Confirm and publish listing'}
+                {noPayment ? 'Publish my listing' : 'Confirm and publish listing'}
               </button>
             </div>
 

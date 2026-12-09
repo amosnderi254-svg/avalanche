@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import type { Listing, Article, ArticleStatus } from '@/types';
+import { SHOP_TIERS, FOUNDING_OFFER_SLOTS, shopTierLabel, shopTierCap, shopTierColors } from '@/lib/shop-tiers';
 
 // PIN is verified server-side on every API call; the value here gates the local PIN-entry UI only.
 const ADMIN_PIN = '0784';
@@ -321,7 +322,8 @@ export default function AdminPage() {
     // Step 2: Shop profile
     shop_name: '', kiosk_address: '', neighbourhood: '', operating_hours: '', categories: [] as string[], shop_bio: '',
     // Step 3: Subscription
-    subscription_tier: 'free', billing_cycle: 'monthly' as 'monthly'|'annual',
+    // 'founding' is a form-only choice: sent to the API as growth + founding_offer (90 days free)
+    subscription_tier: 'free', billing_cycle: 'monthly' as 'monthly'|'quarterly',
     subscription_start: new Date().toISOString().split('T')[0], mpesa_ref: '', admin_notes: '', shop_pin: '',
   };
   const [onboardForm, setOnboardForm]   = useState(BLANK_ONBOARD);
@@ -1454,9 +1456,9 @@ export default function AdminPage() {
   // ========================================================================
   function renderShops() {
     const NAIROBI_HOODS_SHOPS = ['Westlands','Kilimani','Karen','Lavington','Runda','Muthaiga','Parklands','Langata','Upperhill','Kileleshwa','Embakasi','Kasarani','Ruaka','Kikuyu','Thika Road','Eastleigh','Rongai','Kitengela'];
-    const TIERS = ['free','starter','pro'];
-    const tierColor = (t: string) => t === 'pro' ? '#7DC243' : t === 'starter' ? '#F07828' : '#8B7355';
-    const tierBg    = (t: string) => t === 'pro' ? '#EDF7E2' : t === 'starter' ? '#FEF3E8' : '#F5F0E8';
+    const TIERS = Object.keys(SHOP_TIERS);
+    const tierColor = (t: string) => shopTierColors(t)[0];
+    const tierBg    = (t: string) => shopTierColors(t)[1];
 
     const filtered = shops.filter(s => {
       const q = shopSearch.toLowerCase();
@@ -1470,7 +1472,13 @@ export default function AdminPage() {
       try {
         // Auto-generate a 6-digit PIN if none provided by admin
         const rawPin = onboardForm.shop_pin.trim() || String(Math.floor(100000 + Math.random() * 900000));
-        const payload = { ...onboardForm, shop_pin: rawPin };
+        const founding = onboardForm.subscription_tier === 'founding';
+        const payload = {
+          ...onboardForm,
+          subscription_tier: founding ? 'growth' : onboardForm.subscription_tier,
+          founding_offer: founding,
+          shop_pin: rawPin,
+        };
         const res = await fetch('/api/admin/shops', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-admin-pin': ADMIN_PIN },
@@ -1670,16 +1678,20 @@ export default function AdminPage() {
                       <div>
                         <label style={lblStyle}>Subscription tier</label>
                         <select value={onboardForm.subscription_tier} onChange={e => setOnboardForm(f => ({ ...f, subscription_tier: e.target.value }))} style={fldStyle}>
-                          <option value="free">Free - 5 listings, KES 0/mo</option>
-                          <option value="starter">Starter - 30 listings, KES 999/mo</option>
-                          <option value="pro">Pro - Unlimited, KES 1,999/mo</option>
+                          <option value="free">Free - {SHOP_TIERS.free.cap}, KES 0/mo</option>
+                          <option value="founding">Founding Shop - Growth free for 3 months</option>
+                          <option value="growth">Growth - {SHOP_TIERS.growth.cap}, KES {SHOP_TIERS.growth.price}/mo</option>
+                          <option value="pro">Pro - Unlimited, KES {SHOP_TIERS.pro.price}/mo</option>
                         </select>
+                        <div style={{ font: '400 11px Outfit,sans-serif', color: '#B09070', marginTop: 4 }}>
+                          {shops.length} shop{shops.length !== 1 ? 's' : ''} onboarded so far. The Founding offer covers the first {FOUNDING_OFFER_SLOTS}.
+                        </div>
                       </div>
                       <div>
                         <label style={lblStyle}>Billing cycle</label>
-                        <select value={onboardForm.billing_cycle} onChange={e => setOnboardForm(f => ({ ...f, billing_cycle: e.target.value as 'monthly'|'annual' }))} style={fldStyle} disabled={onboardForm.subscription_tier === 'free'}>
+                        <select value={onboardForm.billing_cycle} onChange={e => setOnboardForm(f => ({ ...f, billing_cycle: e.target.value as 'monthly'|'quarterly' }))} style={fldStyle} disabled={onboardForm.subscription_tier === 'free' || onboardForm.subscription_tier === 'founding'}>
                           <option value="monthly">Monthly</option>
-                          <option value="annual">Annual (2 months free)</option>
+                          <option value="quarterly">Quarterly (pay 3 months, get 1 free)</option>
                         </select>
                       </div>
                       <div>
@@ -1687,8 +1699,8 @@ export default function AdminPage() {
                         <input type="date" value={onboardForm.subscription_start} onChange={e => setOnboardForm(f => ({ ...f, subscription_start: e.target.value }))} style={fldStyle} disabled={onboardForm.subscription_tier === 'free'}/>
                       </div>
                       <div>
-                        <label style={lblStyle}>M-Pesa transaction ref <span style={{ font: '400 11px Outfit,sans-serif', color: '#B09070' }}>{onboardForm.subscription_tier !== 'free' ? '(required)' : '(N/A for free)'}</span></label>
-                        <input type="text" placeholder="e.g. QKL1AB2CD3" value={onboardForm.mpesa_ref} onChange={e => setOnboardForm(f => ({ ...f, mpesa_ref: e.target.value.toUpperCase() }))} style={{ ...fldStyle, font: '500 13px monospace', letterSpacing: '.06em' }} disabled={onboardForm.subscription_tier === 'free'}/>
+                        <label style={lblStyle}>M-Pesa transaction ref <span style={{ font: '400 11px Outfit,sans-serif', color: '#B09070' }}>{(onboardForm.subscription_tier === 'growth' || onboardForm.subscription_tier === 'pro') ? '(required)' : '(N/A, no payment)'}</span></label>
+                        <input type="text" placeholder="e.g. QKL1AB2CD3" value={onboardForm.mpesa_ref} onChange={e => setOnboardForm(f => ({ ...f, mpesa_ref: e.target.value.toUpperCase() }))} style={{ ...fldStyle, font: '500 13px monospace', letterSpacing: '.06em' }} disabled={onboardForm.subscription_tier === 'free' || onboardForm.subscription_tier === 'founding'}/>
                       </div>
                       <div style={{ gridColumn: '1/-1' }}>
                         <label style={lblStyle}>Admin notes <span style={{ font: '400 11px Outfit,sans-serif', color: '#B09070' }}>(internal only)</span></label>
@@ -1728,12 +1740,14 @@ export default function AdminPage() {
                         {onboardForm.categories.length > 0 && <div style={{ gridColumn: '1/-1' }}><span style={{ color: '#B09070' }}>Categories: </span><strong style={{ color: '#1A1310' }}>{onboardForm.categories.join(', ')}</strong></div>}
                         <div>
                           <span style={{ color: '#B09070' }}>Plan: </span>
-                          <strong style={{ color: onboardForm.subscription_tier === 'pro' ? '#7DC243' : onboardForm.subscription_tier === 'starter' ? '#F07828' : '#8B7355' }}>
-                            {onboardForm.subscription_tier === 'pro' ? 'Pro' : onboardForm.subscription_tier === 'starter' ? 'Starter' : 'Free'}
-                            {onboardForm.subscription_tier !== 'free' && ` / ${onboardForm.billing_cycle}`}
+                          <strong style={{ color: shopTierColors(onboardForm.subscription_tier === 'founding' ? 'growth' : onboardForm.subscription_tier)[0] }}>
+                            {onboardForm.subscription_tier === 'founding'
+                              ? 'Growth - Founding Shop (free for 3 months)'
+                              : shopTierLabel(onboardForm.subscription_tier)}
+                            {(onboardForm.subscription_tier === 'growth' || onboardForm.subscription_tier === 'pro') && ` / ${onboardForm.billing_cycle}`}
                           </strong>
                         </div>
-                        {onboardForm.subscription_tier !== 'free' && onboardForm.mpesa_ref && <div><span style={{ color: '#B09070' }}>M-Pesa ref: </span><strong style={{ color: '#1A1310', fontFamily: 'monospace' }}>{onboardForm.mpesa_ref}</strong></div>}
+                        {(onboardForm.subscription_tier === 'growth' || onboardForm.subscription_tier === 'pro') && onboardForm.mpesa_ref && <div><span style={{ color: '#B09070' }}>M-Pesa ref: </span><strong style={{ color: '#1A1310', fontFamily: 'monospace' }}>{onboardForm.mpesa_ref}</strong></div>}
                       </div>
                     </div>
 
@@ -1897,8 +1911,8 @@ export default function AdminPage() {
                           </span>
                         )}
                         <span style={{ background: tierBg(shop.subscription_tier), borderRadius: 20, padding: '2px 8px', font: '600 11px Outfit,sans-serif', color: tierColor(shop.subscription_tier) }}>
-                          {shop.subscription_tier === 'pro' ? 'Pro' : shop.subscription_tier === 'starter' ? 'Starter' : 'Free'}
-                          <span style={{ fontWeight: 400, opacity: .75 }}>{shop.subscription_tier === 'pro' ? ' unlimited' : shop.subscription_tier === 'starter' ? ' 30 items' : ' 5 items'}</span>
+                          {shopTierLabel(shop.subscription_tier)}
+                          <span style={{ fontWeight: 400, opacity: .75 }}>{` ${shopTierCap(shop.subscription_tier).toLowerCase()}`}</span>
                         </span>
                         <span style={{ font: '500 12px Outfit,sans-serif', color: shop.listing_count > 0 ? '#7DC243' : '#B09070' }}>
                           {shop.listing_count} {shop.listing_count === 1 ? 'item' : 'items'}
@@ -1986,7 +2000,10 @@ export default function AdminPage() {
                           <label style={{ display: 'block', font: '500 11px Outfit,sans-serif', color: '#8B7355', marginBottom: 4 }}>Subscription tier</label>
                           <select value={editShop.subscription_tier} onChange={e => setEditShop(s => s ? ({ ...s, subscription_tier: e.target.value }) : s)}
                             style={{ width: '100%', height: 34, border: '1.5px solid #EEE9E0', borderRadius: 7, padding: '0 10px', font: '400 13px Outfit,sans-serif', boxSizing: 'border-box' }}>
-                            {TIERS.map(t => <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>)}
+                            {TIERS.map(t => <option key={t} value={t}>{shopTierLabel(t)}</option>)}
+                            {!TIERS.includes(editShop.subscription_tier) && (
+                              <option value={editShop.subscription_tier}>{shopTierLabel(editShop.subscription_tier)}</option>
+                            )}
                           </select>
                         </div>
                         <div>

@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase-server';
 import { checkAdminPin } from '@/lib/admin-auth';
 import { getClientIp } from '@/lib/rate-limit';
 import { hashPin } from '@/lib/shop-auth';
+import { FOUNDING_OFFER_DAYS, QUARTERLY_DAYS, shopTierLabel } from '@/lib/shop-tiers';
 
 // ── GET /api/admin/shops  -- list all shops ───────────────────────────────────
 export async function GET(req: NextRequest) {
@@ -61,6 +62,11 @@ export async function PATCH(req: NextRequest) {
     if (key in updates) patch[key] = updates[key];
   }
 
+  // 'starter' stays valid only so legacy rows can still be saved
+  if ('subscription_tier' in patch && !['free', 'growth', 'pro', 'starter'].includes(String(patch.subscription_tier))) {
+    return NextResponse.json({ error: 'subscription_tier must be free, growth or pro' }, { status: 400 });
+  }
+
   // Handle PIN reset separately (must be hashed)
   if (updates.shop_pin) {
     const rawPin = String(updates.shop_pin);
@@ -97,12 +103,19 @@ export async function POST(req: NextRequest) {
     owner_name, id_type, id_number, email,
     kiosk_address, operating_hours, categories,
     billing_cycle, subscription_start, mpesa_ref, admin_notes,
-    shop_pin,
+    shop_pin, founding_offer,
   } = body;
 
   if (!phone || !shop_name) {
     return NextResponse.json({ error: 'phone and shop_name required' }, { status: 400 });
   }
+
+  // Tier: free | growth | pro. Founding Shop offer = Growth free for 90 days (no payment).
+  if (subscription_tier && !['free', 'growth', 'pro'].includes(subscription_tier)) {
+    return NextResponse.json({ error: 'subscription_tier must be free, growth or pro' }, { status: 400 });
+  }
+  const founding = founding_offer === true;
+  const tier: string = founding ? 'growth' : (subscription_tier || 'free');
 
   // Hash PIN if provided
   let hashedPin: string | null = null;
@@ -114,14 +127,18 @@ export async function POST(req: NextRequest) {
   }
 
   // Calculate subscription_expires_at from start date + billing cycle
-  function calcExpiry(start: string | undefined, tier: string, cycle: string): string | null {
-    if (!tier || tier === 'free') return null;
+  // Founding Shop = 90 days, quarterly deal (pay 3, get 1 free) = 120 days, monthly = 30 days
+  function calcExpiry(start: string | undefined, planTier: string, cycle: string, isFounding: boolean): string | null {
+    if (!planTier || planTier === 'free') return null;
     const base = start ? new Date(start) : new Date();
-    const days  = cycle === 'annual' ? 365 : 30;
+    const days = isFounding ? FOUNDING_OFFER_DAYS
+      : cycle === 'quarterly' ? QUARTERLY_DAYS
+      : cycle === 'annual' ? 365
+      : 30;
     base.setDate(base.getDate() + days);
     return base.toISOString();
   }
-  const subscription_expires_at = calcExpiry(subscription_start, subscription_tier, billing_cycle || 'monthly');
+  const subscription_expires_at = calcExpiry(subscription_start, tier, billing_cycle || 'monthly', founding);
 
   // Build a structured shop_bio that includes KYC notes if no dedicated column exists
   const enrichedBio = [
@@ -156,7 +173,7 @@ export async function POST(req: NextRequest) {
       shop_name,
       shop_bio: enrichedBio,
       shop_areas: shopAreas,
-      subscription_tier: subscription_tier || 'free',
+      subscription_tier: tier,
       subscription_expires_at,
       verified_shop: false,
     };
@@ -179,7 +196,7 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    void sendShopWelcomeWA(data, 'promoted');
+    void sendShopWelcomeWA(data, 'promoted', founding);
     void notifyAdminNewShop(data, 'promoted', { owner_name, id_type, id_number, email, mpesa_ref, admin_notes });
     return NextResponse.json({ shop: data, action: 'promoted' });
   }
@@ -201,7 +218,7 @@ export async function POST(req: NextRequest) {
     shop_name,
     shop_bio: enrichedBio,
     shop_areas: shopAreas,
-    subscription_tier: subscription_tier || 'free',
+    subscription_tier: tier,
     subscription_expires_at,
     verified_shop: false,
     total_sold: 0,
@@ -215,7 +232,7 @@ export async function POST(req: NextRequest) {
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  void sendShopWelcomeWA(data, 'created');
+  void sendShopWelcomeWA(data, 'created', founding);
   void notifyAdminNewShop(data, 'created', { owner_name, id_type, id_number, email, mpesa_ref, admin_notes });
   return NextResponse.json({ shop: data, action: 'created' });
 }
@@ -256,7 +273,8 @@ async function notifyAdminNewShop(
 // ── WhatsApp welcome message to new shop owner ────────────────────────────────
 async function sendShopWelcomeWA(
   shop: { phone: string; shop_name: string; profile_slug: string; subscription_tier: string },
-  action: 'created' | 'promoted'
+  action: 'created' | 'promoted',
+  founding = false
 ) {
   try {
     const accountSid = process.env.TWILIO_ACCOUNT_SID;
@@ -266,11 +284,8 @@ async function sendShopWelcomeWA(
 
     const appUrl  = process.env.NEXT_PUBLIC_APP_URL || 'https://mytinyverse.co.ke';
     const shopUrl = `${appUrl}/sellers/${shop.profile_slug}`;
-    const tierLabel = shop.subscription_tier === 'pro'
-      ? 'Pro'
-      : shop.subscription_tier === 'growth'
-      ? 'Growth'
-      : 'Free';
+    const tierLabel = shopTierLabel(shop.subscription_tier) +
+      (founding ? ` (Founding Shop: free for ${FOUNDING_OFFER_DAYS / 30} months)` : '');
 
     const intro = action === 'promoted'
       ? `Hi! Your seller account has been upgraded to a MyTinyverse Shop.`

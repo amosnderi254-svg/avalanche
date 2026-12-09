@@ -330,7 +330,7 @@ export default function ShopPage() {
   const appUrl  = process.env.NEXT_PUBLIC_APP_URL || 'https://mytinyverse.co.ke';
   const shopUrl = `${appUrl}/sellers/${shop.profile_slug}`;
   const isExpired = shop.subscription_expires_at && new Date(shop.subscription_expires_at) < new Date();
-  const tierLabel: Record<string, string> = { free:'Free', starter:'Starter', pro:'Pro' };
+  const tierLabel: Record<string, string> = { free:'Free', growth:'Growth', pro:'Pro', starter:'Starter (legacy)' };
 
   const checks = [!!shop.avatar_url, !!shop.shop_bio, !!shop.neighbourhood, shop.verified_shop];
   const completeness = Math.round((checks.filter(Boolean).length / checks.length) * 100);

@@ -2,6 +2,8 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient, createAdminClient } from '@/lib/supabase-server';
 import { getFeeTier } from '@/lib/constants';
+import { getSessionFromCookieHeader } from '@/lib/shop-auth';
+import { normalizeKenyanPhone } from '@/lib/mpesa';
 
 // GET /api/listings?category=bikes&q=trek&page=1&limit=20
 export async function GET(req: NextRequest) {
@@ -155,7 +157,24 @@ export async function POST(req: NextRequest) {
     // Recalculate fee server-side -- never trust client-submitted fee_tier/fee_amount.
     // A seller could manipulate the payload to pass fee_amount: 0 and skip payment.
     const listingPrice = Number(price) || 0;
-    const { tier: serverFeeTier, fee: serverFeeAmount } = getFeeTier(listingPrice);
+
+    // Shops pay a flat monthly subscription, not per-listing fees. The fee is waived ONLY when the
+    // request carries a valid signed shop session AND the seller phone is that shop's own number.
+    let isShopOwner = false;
+    const shopSession = getSessionFromCookieHeader(req.headers.get('cookie'));
+    if (shopSession) {
+      const { data: shopRow } = await createAdminClient()
+        .from('seller_profiles')
+        .select('phone')
+        .eq('id', shopSession.shop_id)
+        .eq('is_shop', true)
+        .maybeSingle();
+      const sellerPhone = normalizeKenyanPhone(String(seller_phone || ''));
+      isShopOwner = !!shopRow && !!sellerPhone && shopRow.phone === sellerPhone;
+    }
+
+    const { tier: serverFeeTier, fee: serverFeeAmount }: { tier: string; fee: number } =
+      isShopOwner ? { tier: 'shop', fee: 0 } : getFeeTier(listingPrice);
 
     // Suppress unused variable warning -- client values are intentionally ignored
     void fee_tier;
