@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import type { Listing, Article, ArticleStatus } from '@/types';
+import ProspectFinder from '@/components/admin/ProspectFinder';
 import { SHOP_TIERS, FOUNDING_OFFER_SLOTS, shopTierLabel, shopTierCap, shopTierColors } from '@/lib/shop-tiers';
 
 // PIN is verified server-side on every API call; the value here gates the local PIN-entry UI only.
@@ -310,6 +311,7 @@ export default function AdminPage() {
   const [leadsFilter, setLeadsFilter]       = useState<{ status: string; icp: string }>({ status: 'all', icp: 'all' });
   const [leadForm, setLeadForm]             = useState(BLANK_LEAD);
   const [leadFormOpen, setLeadFormOpen]     = useState(false);
+  const [leadsTab, setLeadsTab]             = useState<'pipeline' | 'find'>('find');
   const [leadSaving, setLeadSaving]         = useState(false);
   const [leadMsg, setLeadMsg]               = useState('');
   const [leadActionLoading, setLeadActionLoading] = useState('');
@@ -2169,10 +2171,36 @@ export default function AdminPage() {
       finally { setLeadSaving(false); setTimeout(() => setLeadMsg(''), 5000); }
     }
 
+    const leadsTabs = (
+      <div style={{ display: 'flex', gap: 6, marginBottom: 18 }}>
+        {([['find', '🔎 Find Prospects'], ['pipeline', `📋 My Leads (${leads.length})`]] as const).map(([v, l]) => (
+          <button
+            key={v}
+            onClick={() => setLeadsTab(v)}
+            style={{ padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer', border: `1px solid ${leadsTab === v ? '#F07828' : '#EEE9E0'}`, background: leadsTab === v ? '#FFF7ED' : '#fff', color: leadsTab === v ? '#C2410C' : '#555' }}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
+    );
+
+    if (leadsTab === 'find') {
+      return (
+        <div>
+          <h2 style={{ fontSize: 20, fontWeight: 700, color: '#1a1a1a', marginBottom: 4 }}>Lead Engine</h2>
+          <p style={{ fontSize: 13, color: '#888', marginBottom: 16 }}>Search an area, check the details, then reach out one by one</p>
+          {leadsTabs}
+          <ProspectFinder pin={ADMIN_PIN} onLeadConverted={fetchLeads} />
+        </div>
+      );
+    }
+
     return (
       <div>
         <h2 style={{ fontSize: 20, fontWeight: 700, color: '#1a1a1a', marginBottom: 4 }}>Lead Engine</h2>
-        <p style={{ fontSize: 13, color: '#888', marginBottom: 20 }}>Manage and follow up with parent &amp; kiosk leads</p>
+        <p style={{ fontSize: 13, color: '#888', marginBottom: 16 }}>Manage and follow up with parent &amp; kiosk leads</p>
+        {leadsTabs}
 
         {/* Stats row */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10, marginBottom: 20 }}>
