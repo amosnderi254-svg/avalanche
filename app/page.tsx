@@ -7,6 +7,7 @@ import Link from 'next/link';
 import HeroSlider from '@/components/HeroSlider';
 import ListingsFilterBar from '@/components/ListingsFilterBar';
 import PromoBanner from '@/components/PromoBanner';
+import ShopOnboardHero from '@/components/ShopOnboardHero';
 import ActivityRail from '@/components/ActivityRail';
 import AudioPlayer from '@/components/AudioPlayer';
 import RecentlySoldTicker from '@/components/RecentlySoldTicker';
@@ -17,6 +18,10 @@ import { createServerClient } from '@/lib/supabase-server';
 
 
 export const dynamic = 'force-dynamic';
+
+/** Homepage hero advert for onboarding shops. Set to false to restore the classic buyer hero + promo strip. */
+const SHOW_SHOP_AD = true;
+const FOUNDING_SLOTS = 10;
 
 export const metadata = {
   title: "Buy & Sell Kids' Gear in Nairobi | MyTinyverse",
@@ -110,6 +115,15 @@ export default async function Home() {
     }, {});
     totalLive = Object.values(countMap).reduce((a, b) => a + b, 0);
   } catch { /* non-critical — section degrades gracefully */ }
+  /* Founding Shop spots left = 10 minus shops already onboarded (null if the count is unavailable) */
+  let spotsLeft: number | null = null;
+  try {
+    const { count } = await createServerClient()
+      .from('seller_profiles')
+      .select('id', { count: 'exact', head: true })
+      .eq('is_shop', true);
+    if (typeof count === 'number') spotsLeft = Math.max(0, FOUNDING_SLOTS - count);
+  } catch { /* advert simply hides the counter */ }
   /* Category with the most live listings gets the "🔥 Trending" badge */
   const trendingId = Object.entries(countMap).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 
@@ -121,13 +135,23 @@ export default async function Home() {
       />
 
       {/* ── Promo banner (above nav) ─────────────────── */}
-      <PromoBanner />
+      {!SHOW_SHOP_AD && <PromoBanner />}
 
       {/* ── Nav ─────────────────────────────────────────── */}
       <Nav />
 
       {/* ── Hero slider ─────────────────────────────────── */}
-      <HeroSlider />
+      {SHOW_SHOP_AD ? (
+        <>
+          {/* Keeps the marketplace keyword h1 for SEO while the advert runs */}
+          <h1 style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>
+            Buy and sell second-hand kids&apos; items in Nairobi
+          </h1>
+          <ShopOnboardHero spotsLeft={spotsLeft} />
+        </>
+      ) : (
+        <HeroSlider />
+      )}
 
       {/* ── Search / Filter bar (sticky) ─────────────────── */}
       <Suspense fallback={null}>
